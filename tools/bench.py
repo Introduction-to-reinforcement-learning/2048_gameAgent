@@ -1,16 +1,18 @@
 """Simple benchmark workflow for comparing algorithms as development progresses.
 
-1. ``run``  trains with periodic checkpoints, then evaluates every checkpoint on development seeds.
+1. ``run``  trains with periodic checkpoints (default 500k steps, every 50k), then evaluates every
+   checkpoint on development seeds.
 2. ``plot`` draws every finished run on one comparison chart and writes a summary table.
 
 The shared train.py and evaluate.py are called unchanged as subprocesses. Development seeds
 (default 100000+) are kept separate from the official evaluation seeds (2026+).
 
-    python tools/bench.py run --config configs/dqn_mlp.json
+    python tools/bench.py run --config configs/nt17x4_td0.json
     python tools/bench.py plot
 
 Outputs go to outputs/bench/<name>/ (train/, eval/, curve.csv) and outputs/bench/compare.png|md.
 The default run name is the config file name; the root config.json uses <algorithm>_<network>.
+Folders starting with "_" (for example _archive/) are ignored by ``plot``.
 """
 import argparse
 import csv
@@ -141,7 +143,6 @@ def cmd_run(args):
     settings_file.parent.mkdir(parents=True, exist_ok=True)
     settings_file.write_text(json.dumps(eval_settings), encoding="utf-8")
 
-    ensure_baselines(args.episodes, args.eval_seed, args.max_steps)
     points = checkpoints(train_dir)
     print(f"[{name}] evaluating {len(points)} checkpoints x {args.episodes} episodes", flush=True)
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
@@ -196,10 +197,10 @@ def cmd_plot(args):
         raise SystemExit("No finished runs to plot. Use: python tools/bench.py run --config <file>")
 
     baselines = {}
-    for name in ("random", "greedy"):
-        eval_dir = BENCH / "_baselines" / f"{name}_e{args.episodes}_s{args.eval_seed}"
-        if (eval_dir / "summary.json").exists():
-            baselines[name] = episode_stats(eval_dir)
+    if args.baselines:
+        ensure_baselines(args.episodes, args.eval_seed, args.max_steps)
+        for name in ("random", "greedy"):
+            baselines[name] = episode_stats(BENCH / "_baselines" / f"{name}_e{args.episodes}_s{args.eval_seed}")
 
     plt = _pyplot()
     fig, axes = plt.subplots(1, 3, figsize=(18, 5.2), constrained_layout=True)
@@ -229,11 +230,17 @@ def cmd_plot(args):
     fig.suptitle(f"Development evaluation: {args.episodes} episodes per checkpoint, seeds "
                  f"{args.eval_seed}-{args.eval_seed + args.episodes - 1} (not the official 2026 set)")
     out_png = Path(args.out) if args.out else BENCH / "compare.png"
-    fig.savefig(out_png, dpi=130)
+    temporary = out_png.with_name(out_png.stem + "_new.png")
+    fig.savefig(temporary, dpi=130)
     plt.close(fig)
+    try:
+        temporary.replace(out_png)
+    except OSError:  # the old chart is open in a viewer on Windows
+        print(f"{out_png.name} is locked; the new chart was kept as {temporary.name}")
+        out_png = temporary
 
-    lines = ["| run | last step | last mean ± 95% CI | best mean (step) | slope, last 5 ckpts (per 10k steps) "
-             "| train games | steps/s |", "|---|---|---|---|---|---|---|"]
+    lines = ["| run | last step | last mean ± 95% CI | mean of last 3 ckpts | best mean (step) "
+             "| slope, last 5 ckpts (per 10k steps) | train games | steps/s |", "|---|---|---|---|---|---|---|---|"]
     for name, c, info in runs:
         best = int(np.nanargmax(c["mean"]))
         k = min(5, len(c["step"]))
@@ -242,10 +249,10 @@ def cmd_plot(args):
         sps_text = f"{sps:,.0f}" if sps else "–"
         slope_text = f"{slope:+,.1f}" if np.isfinite(slope) else "–"
         lines.append(f"| {name} | {int(c['step'][-1]):,} | {c['mean'][-1]:,.0f} ± {c['ci95'][-1]:,.0f} "
-                     f"| {c['mean'][best]:,.0f} ({int(c['step'][best]):,}) | {slope_text} "
-                     f"| {int(c['train_games'][-1]):,} | {sps_text} |")
+                     f"| {np.mean(c['mean'][-3:]):,.0f} | {c['mean'][best]:,.0f} ({int(c['step'][best]):,}) "
+                     f"| {slope_text} | {int(c['train_games'][-1]):,} | {sps_text} |")
     for name, b in baselines.items():
-        lines.append(f"| {name} (no training) | – | {b['mean']:,.0f} ± {b['ci95']:,.0f} | – | – | – | – |")
+        lines.append(f"| {name} (no training) | – | {b['mean']:,.0f} ± {b['ci95']:,.0f} | – | – | – | – | – |")
     table = "\n".join(lines)
     out_png.with_suffix(".md").write_text(table + "\n", encoding="utf-8")
     print(table)
@@ -263,8 +270,8 @@ def main():
     run = sub.add_parser("run", parents=[common], help="Train, then evaluate every checkpoint")
     run.add_argument("--config", required=True)
     run.add_argument("--name", help="Run name (default: config file name)")
-    run.add_argument("--steps", type=int, default=100_000, help="Training budget in environment steps")
-    run.add_argument("--every", type=int, default=10_000, help="Checkpoint interval in environment steps")
+    run.add_argument("--steps", type=int, default=500_000, help="Training budget in environment steps")
+    run.add_argument("--every", type=int, default=50_000, help="Checkpoint interval in environment steps")
     run.add_argument("--seed", type=int, help="Override the training seed")
     run.add_argument("--jobs", type=int, default=3, help="Parallel evaluation processes")
     run.set_defaults(func=cmd_run)
@@ -273,6 +280,7 @@ def main():
     plot.add_argument("--runs", nargs="*", help="Only runs matching these name patterns")
     plot.add_argument("--tile", type=int, default=1024, choices=TILES, help="Tile for the rate panel")
     plot.add_argument("--logx", action="store_true", help="Log-scale x axes for long runs")
+    plot.add_argument("--baselines", action="store_true", help="Also draw random/greedy reference lines")
     plot.add_argument("--out", help="Chart path (default: outputs/bench/compare.png)")
     plot.set_defaults(func=cmd_plot)
 
