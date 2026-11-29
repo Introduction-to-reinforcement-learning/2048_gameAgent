@@ -47,7 +47,7 @@ class NTupleTests(unittest.TestCase):
         board = rng.choice([0, 2, 4, 8, 16, 32], size=(4, 4))
         mirrored = np.zeros((4, 4), dtype=np.int64)
         mirrored[0, 0] = mirrored[0, 3] = 2  # equal to its own left-right reflection
-        for shapes in (PATTERNS["2x4_2x6"], PATTERNS["4x6"]):
+        for shapes in (PATTERNS["2x4_2x6"], PATTERNS["4x6"], PATTERNS["8x6"], PATTERNS["12x6"]):
             network = NTupleNetwork(shapes, symmetric=True, values=8)  # small tables for the test
             network.lut[:] = rng.normal(size=network.lut.shape)
             # Every rotation/reflection of a board has the same value.

@@ -20,8 +20,16 @@ PATTERNS = {
     "17x4": ROWS + COLUMNS + SQUARES,
     # Symmetric shapes: edge and inner lines, corner and middle 2x3 rectangles (Szubert & Jaskowski, 2014).
     "2x4_2x6": [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 2, 4, 5, 6], [4, 5, 6, 8, 9, 10]],
-    # Symmetric shapes: a line plus two cells of the next row, and the same rectangles (Yeh et al., 2017).
+    # Symmetric shapes: a line plus two cells of the next row, and the same rectangles (Wu et al., 2014).
     "4x6": [[0, 1, 2, 3, 4, 5], [4, 5, 6, 7, 8, 9], [0, 1, 2, 4, 5, 6], [4, 5, 6, 8, 9, 10]],
+    # "8x6patt" of TDL2048 (github.com/moporgic/TDL2048).
+    "8x6": [[0, 1, 2, 4, 5, 6], [4, 5, 6, 7, 8, 9], [0, 1, 2, 3, 4, 5], [2, 3, 4, 5, 6, 9],
+            [0, 1, 2, 5, 9, 10], [3, 4, 5, 6, 7, 8], [1, 3, 4, 5, 6, 7], [0, 1, 4, 8, 9, 10]],
+    # Twelve 6-tuples from greedy tuple selection, A-L in Fig. 3.4 of bence.io/2048-dissertation.pdf.
+    # A-D are the 4x6 shapes up to symmetry.
+    "12x6": [[1, 2, 3, 5, 6, 7], [1, 2, 5, 6, 9, 10], [0, 1, 2, 3, 6, 7], [4, 5, 6, 7, 10, 11],
+             [0, 1, 2, 5, 6, 7], [0, 1, 2, 3, 7, 11], [3, 4, 5, 6, 7, 10], [0, 1, 5, 6, 7, 11],
+             [0, 1, 2, 3, 4, 7], [1, 3, 4, 5, 6, 7], [1, 2, 3, 5, 7, 11], [0, 4, 5, 6, 7, 11]],
 }
 # The 8 rotations/reflections as cell maps: the transformed board is board.ravel()[t].
 GRID = np.arange(16).reshape(4, 4)
@@ -128,9 +136,10 @@ class NTupleAgent(BaseAgent):
         temporary.replace(path)
 
     def load(self, path):
+        self.network.lut = None  # free the empty table first; a large network would otherwise be held three times
         payload = read_checkpoint(path)
-        # Early 17x4 checkpoints stored a (17, 65536) table; it flattens to the same layout.
-        self.network.lut[...] = payload["lut"].numpy().reshape(self.network.lut.shape)
+        # Use the loaded table in place. Early 17x4 checkpoints stored a (17, 65536) table; it flattens to the same layout.
+        self.network.lut = payload["lut"].numpy().reshape(-1).astype(self.dtype, copy=False)
         self.env_steps = payload["env_steps"]
         self.updates = payload["updates"]
         return self
@@ -142,5 +151,15 @@ class NTuple2x4x6Agent(NTupleAgent):
 
 
 class NTuple4x6Agent(NTupleAgent):
-    """Four 6-tuples with symmetric sampling (Yeh et al., 2017)."""
+    """Four 6-tuples with symmetric sampling (Wu et al., 2014)."""
     pattern, symmetric, dtype = "4x6", True, np.float32
+
+
+class NTuple8x6Agent(NTupleAgent):
+    """Eight 6-tuples with symmetric sampling (TDL2048 8x6patt)."""
+    pattern, symmetric, dtype = "8x6", True, np.float32
+
+
+class NTuple12x6Agent(NTupleAgent):
+    """Twelve greedily selected 6-tuples with symmetric sampling (bence.io 2048 dissertation)."""
+    pattern, symmetric, dtype = "12x6", True, np.float32
