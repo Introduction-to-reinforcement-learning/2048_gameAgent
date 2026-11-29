@@ -1,0 +1,7 @@
+{
+  "algorithm": "nt12x6s_td0",
+  "network": "ntuple",
+  "learning_rate": 0.005,
+  "gamma": 1.0,
+  "output_dir": "outputs/nt12x6s_td0_e48"
+}

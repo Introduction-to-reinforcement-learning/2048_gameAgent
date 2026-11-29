@@ -110,6 +110,15 @@ class NTupleTests(unittest.TestCase):
         # Untouched weights learn at the full rate, like TD(0); opposite errors then stop them.
         np.testing.assert_allclose(changes, [17 * alpha * 10, -17 * alpha * 10, 0.0], atol=1e-9)
 
+        # The statistics survive a checkpoint: after E = 10, A = 30 the next rate is 1/3, not a fresh 1.
+        with tempfile.TemporaryDirectory() as d:
+            agent.save(Path(d) / "final.pt")
+            restored = NTupleTCAgent(config()).load(Path(d) / "final.pt")
+            self.assertIsNone(restored.coherence)  # read only when training continues
+            before = restored.network.value(board)
+            restored.td_update(board, before + 10.0)
+            self.assertAlmostEqual(restored.network.value(board) - before, 17 * alpha * 10 / 3)
+
     def test_act_is_legal_and_checkpoint_roundtrip(self):
         agent = random_agent()
         rng = np.random.default_rng(1)

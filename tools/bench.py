@@ -205,7 +205,7 @@ def cmd_plot(args):
     plt = _pyplot()
     fig, axes = plt.subplots(1, 3, figsize=(18, 5.2), constrained_layout=True)
     for i, (name, c, _) in enumerate(runs):
-        color = f"C{i % 10}"
+        color = f"C{i}" if len(runs) <= 10 else plt.cm.tab20(i % 20)  # the default cycle has 10 colors
         axes[0].plot(c["step"], c["mean"], marker="o", ms=3, color=color, label=name)
         axes[0].fill_between(c["step"], c["mean"] - c["ci95"], c["mean"] + c["ci95"],
                              color=color, alpha=0.15, linewidth=0)

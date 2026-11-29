@@ -6,6 +6,7 @@ Actions maximize immediate score + V(afterstate); the random tile spawns supply 
 Use reward='score' so the TD target and the action values share the same scale.
 """
 from pathlib import Path
+import warnings
 import numpy as np
 import torch
 from agents.base_agent import ENVIRONMENT_ID, ActionResult, BaseAgent, read_checkpoint
@@ -170,16 +171,18 @@ class NTupleTCAgent(NTupleAgent):
 
     Each weight steps by learning_rate * |E| / A, where E and A sum its TD errors and their absolute
     values. The rate starts at 1 and falls once the errors of a weight change sign.
-    E and A are created on the first update, so evaluation needs no extra memory. They are not saved:
-    a checkpoint holds the values only, and resumed training would restart the coherence statistics.
+    E and A are created on the first update, so evaluation needs no extra memory. Every save also
+    writes them to tc_state.npz beside the checkpoint (latest save only, so it matches final.pt);
+    training continued from that checkpoint reads them back.
     """
     def __init__(self, config):
         super().__init__(config)
         self.coherence = None  # (E, A), same layout as the value table
+        self.coherence_file = None  # saved E and A to read when training continues after load()
 
     def td_update(self, afterstate, target):
         if self.coherence is None:
-            self.coherence = (np.zeros_like(self.network.lut), np.zeros_like(self.network.lut))
+            self.coherence = self.restore_coherence()
         net, total = self.coherence
         index = self.network.indices(afterstate)
         error = target - float(self.network.lut[index].sum())
@@ -190,6 +193,27 @@ class NTupleTCAgent(NTupleAgent):
         np.add.at(total, index, abs(error))
         self.errors.append(error)
         self.updates += 1
+
+    def restore_coherence(self):
+        if self.coherence_file is not None and self.coherence_file.exists():
+            with np.load(self.coherence_file) as saved:
+                if int(saved["env_steps"]) == self.env_steps:
+                    return saved["net"], saved["total"]
+            warnings.warn(f"{self.coherence_file} belongs to another checkpoint; coherence statistics restart")
+        return np.zeros_like(self.network.lut), np.zeros_like(self.network.lut)
+
+    def save(self, path):
+        super().save(path)
+        if self.coherence is not None:
+            temporary = Path(path).with_name("tc_state.tmp")
+            with temporary.open("wb") as f:
+                np.savez(f, net=self.coherence[0], total=self.coherence[1], env_steps=self.env_steps)
+            temporary.replace(Path(path).with_name("tc_state.npz"))
+
+    def load(self, path):
+        super().load(path)
+        self.coherence, self.coherence_file = None, Path(path).with_name("tc_state.npz")
+        return self
 
 
 class NTuple8x6TCAgent(NTupleTCAgent, NTuple8x6Agent):
