@@ -1,0 +1,102 @@
+"""Run: python -m unittest discover -s tests -v"""
+import tempfile
+from pathlib import Path
+import unittest
+import numpy as np
+
+from agents.base_agent import Transition
+from agents.ntuple_agent import PATTERNS, NTupleAgent, NTupleNetwork
+from agents.registry import create_agent, load_agent
+from env import legal_action_mask, move_board
+from settings import Config
+
+
+def config():
+    return Config(algorithm="nt17x4_td0", network="ntuple", learning_rate=0.0025, gamma=1.0)
+
+
+def transition(state, action, terminated=False, truncated=False):
+    # The agent learns from (state, action, reward); the spawned next board does not matter here.
+    after, reward, _ = move_board(state, action)
+    return Transition(state.copy(), action, float(reward), after, terminated, truncated,
+                      legal_action_mask(state), legal_action_mask(after))
+
+
+def random_agent(seed=0):
+    agent = create_agent(config())
+    agent.network.lut[:] = np.random.default_rng(seed).normal(size=agent.network.lut.shape)
+    return agent
+
+
+class NTupleTests(unittest.TestCase):
+    def test_patterns_and_linear_update(self):
+        patterns = np.array(PATTERNS["17x4"])
+        self.assertEqual(patterns.shape, (17, 4))
+        np.testing.assert_array_equal(np.bincount(patterns.ravel()),
+                                      [3, 4, 4, 3, 4, 6, 6, 4, 4, 6, 6, 4, 3, 4, 4, 3])
+        network = NTupleNetwork(patterns)
+        board = np.array([[2, 4, 0, 0], [0, 8, 0, 0], [0, 0, 0, 0], [0, 0, 0, 32768]])
+        self.assertEqual(network.indices(board)[0], 1 * 16**3 + 2 * 16**2)  # first row: (2, 4, 0, 0)
+        network.update(board, 0.5)
+        self.assertAlmostEqual(network.value(board), 17 * 0.5)
+        with self.assertRaises(ValueError):
+            network.indices(np.where(board == 32768, 65536, board))
+
+    def test_td_targets_terminal_and_truncation(self):
+        s1 = np.zeros((4, 4), dtype=np.int64)
+        s1[0, :2] = 2
+        s2 = s1.copy()
+        s2[1, 0] = 4
+        a1, a2 = 1, 3
+        after1 = move_board(s1, a1)[0]
+        after2, r2, _ = move_board(s2, a2)
+
+        # The reward of the next move closes the previous afterstate: each of the 17 weights
+        # moves by alpha * (r2 + V(after2) - V(after1)).
+        agent = random_agent()
+        alpha = agent.config.learning_rate
+        agent.observe(transition(s1, a1))
+        self.assertEqual(agent.learn(), {})
+        v1, v2 = agent.network.value(after1), agent.network.value(after2)
+        agent.observe(transition(s2, a2))
+        self.assertEqual(agent.learn(), {})
+        self.assertAlmostEqual(agent.network.value(after1), v1 + 17 * alpha * (r2 + v2 - v1))
+
+        # Natural termination pulls the last afterstate toward zero and ends the episode.
+        agent = random_agent()
+        v1 = agent.network.value(after1)
+        agent.observe(transition(s1, a1, terminated=True))
+        metrics = agent.learn()
+        self.assertAlmostEqual(agent.network.value(after1), v1 * (1 - 17 * alpha))
+        self.assertEqual(metrics["updates"], 1)
+        self.assertIsNone(agent.previous)
+
+        # Truncation ends the episode without treating the last afterstate as terminal.
+        before = agent.network.lut.copy()
+        agent.observe(transition(s1, a1, truncated=True))
+        self.assertIn("loss", agent.learn())
+        np.testing.assert_array_equal(agent.network.lut, before)
+        self.assertIsNone(agent.previous)
+
+    def test_act_is_legal_and_checkpoint_roundtrip(self):
+        agent = random_agent()
+        rng = np.random.default_rng(1)
+        boards = [rng.choice([0, 2, 4, 8, 16], size=(4, 4)) for _ in range(20)]
+        boards = [b for b in boards if legal_action_mask(b).any()]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "model.pt"
+            agent.env_steps = 123
+            agent.save(path)
+            loaded = load_agent(path)
+        self.assertIsInstance(loaded, NTupleAgent)
+        self.assertEqual(loaded.env_steps, 123)
+        for board in boards:
+            mask = legal_action_mask(board)
+            action = agent.act(board, mask).action
+            self.assertTrue(mask[action])
+            self.assertEqual(loaded.act(board, mask).action, action)
+            self.assertEqual(loaded.network.value(board), agent.network.value(board))
+
+
+if __name__ == "__main__":
+    unittest.main()
