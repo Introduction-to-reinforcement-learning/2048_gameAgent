@@ -42,6 +42,24 @@ class NTupleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             network.indices(np.where(board == 32768, 65536, board))
 
+    def test_symmetric_networks(self):
+        rng = np.random.default_rng(2)
+        board = rng.choice([0, 2, 4, 8, 16, 32], size=(4, 4))
+        mirrored = np.zeros((4, 4), dtype=np.int64)
+        mirrored[0, 0] = mirrored[0, 3] = 2  # equal to its own left-right reflection
+        for shapes in (PATTERNS["2x4_2x6"], PATTERNS["4x6"]):
+            network = NTupleNetwork(shapes, symmetric=True, values=8)  # small tables for the test
+            network.lut[:] = rng.normal(size=network.lut.shape)
+            # Every rotation/reflection of a board has the same value.
+            values = [network.value(np.rot90(b, k)) for k in range(4) for b in (board, board.T)]
+            np.testing.assert_allclose(values, values[0])
+            # On a mirrored board two placements read the same weight; the update must count both.
+            _, counts = np.unique(network.indices(mirrored), return_counts=True)
+            self.assertGreater(counts.max(), 1)
+            before = network.value(mirrored)
+            network.update(mirrored, 0.5)
+            self.assertAlmostEqual(network.value(mirrored) - before, 0.5 * (counts ** 2).sum())
+
     def test_td_targets_terminal_and_truncation(self):
         s1 = np.zeros((4, 4), dtype=np.int64)
         s1[0, :2] = 2

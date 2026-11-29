@@ -1,13 +1,13 @@
 from agents.base_agent import read_checkpoint
 from agents.dqn_agent import DQNAgent
-from agents.ntuple_agent import NTupleAgent
+from agents.ntuple_agent import NTuple2x4x6Agent, NTuple4x6Agent, NTupleAgent
 from agents.reinforce_agent import ReinforceAgent
 from agents.student_agent import StudentAgent
 from settings import Config
 
 # STUDENT EDIT E4: Edit StudentAgent directly or register a new class here.
 AGENTS = {"dqn": DQNAgent, "reinforce": ReinforceAgent, "student": StudentAgent,
-          "nt17x4_td0": NTupleAgent}
+          "nt17x4_td0": NTupleAgent, "nt2x4_2x6s_td0": NTuple2x4x6Agent, "nt4x6s_td0": NTuple4x6Agent}
 
 
 def create_agent(config):

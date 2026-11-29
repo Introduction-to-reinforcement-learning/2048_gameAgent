@@ -1,4 +1,4 @@
-"""N-tuple network with afterstate TD(0) (Szubert & Jaskowski, 2014).
+"""N-tuple networks with afterstate TD(0) (Szubert & Jaskowski, 2014).
 
 The value of an afterstate (board after sliding, before the random tile) is the sum of
 lookup-table weights indexed by the tile exponents on fixed groups of cells.
@@ -16,40 +16,60 @@ ROWS = [[4 * r + c for c in range(4)] for r in range(4)]
 COLUMNS = [[4 * r + c for r in range(4)] for c in range(4)]
 SQUARES = [[4 * r + c, 4 * r + c + 1, 4 * r + c + 4, 4 * r + c + 5]
            for r in range(3) for c in range(3)]
-PATTERNS = {"17x4": ROWS + COLUMNS + SQUARES}
+PATTERNS = {
+    "17x4": ROWS + COLUMNS + SQUARES,
+    # Symmetric shapes: edge and inner lines, corner and middle 2x3 rectangles (Szubert & Jaskowski, 2014).
+    "2x4_2x6": [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 2, 4, 5, 6], [4, 5, 6, 8, 9, 10]],
+    # Symmetric shapes: a line plus two cells of the next row, and the same rectangles (Yeh et al., 2017).
+    "4x6": [[0, 1, 2, 3, 4, 5], [4, 5, 6, 7, 8, 9], [0, 1, 2, 4, 5, 6], [4, 5, 6, 8, 9, 10]],
+}
+# The 8 rotations/reflections as cell maps: the transformed board is board.ravel()[t].
+GRID = np.arange(16).reshape(4, 4)
+SYMMETRIES = [m.ravel() for k in range(4) for m in (np.rot90(GRID, k), np.rot90(GRID, k).T)]
 
 
 class NTupleNetwork:
-    """Sum of one lookup table per tuple. Exponents run from 0 (empty) to values-1 (2^15 = 32768)."""
-    def __init__(self, patterns, values=16):
-        self.patterns = np.array(patterns)
+    """Sum of lookup-table weights, one table per shape. Exponents run from 0 (empty) to values-1.
+
+    With symmetric=True each shape is read at its 8 rotations/reflections, all sharing the shape's table.
+    """
+    def __init__(self, shapes, symmetric=False, values=16, dtype=np.float64):
         self.values = values
-        self.place = values ** np.arange(self.patterns.shape[1] - 1, -1, -1)
-        self.lut = np.zeros((len(self.patterns), values ** self.patterns.shape[1]))
-        self.rows = np.arange(len(self.patterns))
+        width = max(len(s) for s in shapes)
+        sizes = [values ** len(s) for s in shapes]
+        starts = np.cumsum([0] + sizes[:-1])
+        transforms = SYMMETRIES if symmetric else SYMMETRIES[:1]
+        # Shorter shapes are padded at the front with cell 16, whose exponent is always 0.
+        self.cells = np.array([[16] * (width - len(s)) + list(t[np.asarray(s)])
+                               for t in transforms for s in shapes])
+        self.offsets = np.array([starts[i] for _ in transforms for i in range(len(shapes))])
+        self.place = values ** np.arange(width - 1, -1, -1)
+        self.lut = np.zeros(sum(sizes), dtype=dtype)
 
     def indices(self, board):
         board = np.asarray(board).ravel()
-        exponents = np.zeros(16, dtype=np.int64)
-        exponents[board > 0] = np.log2(board[board > 0]).astype(np.int64)
+        exponents = np.zeros(17, dtype=np.int64)
+        filled = np.flatnonzero(board)
+        exponents[filled] = np.log2(board[filled]).astype(np.int64)
         if exponents.max() >= self.values:
             raise ValueError(f"Tile exceeds the n-tuple range (2^{self.values - 1})")
-        return exponents[self.patterns] @ self.place
+        return self.offsets + exponents[self.cells] @ self.place
 
     def value(self, board):
-        return float(self.lut[self.rows, self.indices(board)].sum())
+        return float(self.lut[self.indices(board)].sum())
 
     def update(self, board, step):
-        self.lut[self.rows, self.indices(board)] += step
+        # add.at also counts an entry twice when two symmetric placements read the same weight.
+        np.add.at(self.lut, self.indices(board), step)
 
 
 class NTupleAgent(BaseAgent):
-    """17x4-tuple afterstate TD(0). Subclasses can change `pattern` or the update rule."""
-    pattern = "17x4"
+    """17x4-tuple afterstate TD(0). Subclasses change the network shapes or the update rule."""
+    pattern, symmetric, dtype = "17x4", False, np.float64
 
     def __init__(self, config):
         self.config = config.validate()
-        self.network = NTupleNetwork(PATTERNS[self.pattern])
+        self.network = NTupleNetwork(PATTERNS[self.pattern], self.symmetric, dtype=self.dtype)
         self.env_steps = 0
         self.updates = 0
         self.pending = None
@@ -109,7 +129,18 @@ class NTupleAgent(BaseAgent):
 
     def load(self, path):
         payload = read_checkpoint(path)
-        self.network.lut[...] = payload["lut"].numpy()
+        # Early 17x4 checkpoints stored a (17, 65536) table; it flattens to the same layout.
+        self.network.lut[...] = payload["lut"].numpy().reshape(self.network.lut.shape)
         self.env_steps = payload["env_steps"]
         self.updates = payload["updates"]
         return self
+
+
+class NTuple2x4x6Agent(NTupleAgent):
+    """Two straight 4-tuples and two 2x3 rectangles with symmetric sampling (Szubert & Jaskowski, 2014)."""
+    pattern, symmetric, dtype = "2x4_2x6", True, np.float32
+
+
+class NTuple4x6Agent(NTupleAgent):
+    """Four 6-tuples with symmetric sampling (Yeh et al., 2017)."""
+    pattern, symmetric, dtype = "4x6", True, np.float32
