@@ -163,3 +163,38 @@ class NTuple8x6Agent(NTupleAgent):
 class NTuple12x6Agent(NTupleAgent):
     """Twelve greedily selected 6-tuples with symmetric sampling (bence.io 2048 dissertation)."""
     pattern, symmetric, dtype = "12x6", True, np.float32
+
+
+class NTupleTCAgent(NTupleAgent):
+    """Temporal coherence learning (Beal & Smith, 1997; Jaskowski, 2018, Algorithm 2 with lambda = 0).
+
+    Each weight steps by learning_rate * |E| / A, where E and A sum its TD errors and their absolute
+    values. The rate starts at 1 and falls once the errors of a weight change sign.
+    E and A are created on the first update, so evaluation needs no extra memory. They are not saved:
+    a checkpoint holds the values only, and resumed training would restart the coherence statistics.
+    """
+    def __init__(self, config):
+        super().__init__(config)
+        self.coherence = None  # (E, A), same layout as the value table
+
+    def td_update(self, afterstate, target):
+        if self.coherence is None:
+            self.coherence = (np.zeros_like(self.network.lut), np.zeros_like(self.network.lut))
+        net, total = self.coherence
+        index = self.network.indices(afterstate)
+        error = target - float(self.network.lut[index].sum())
+        seen = total[index]
+        rate = np.divide(np.abs(net[index]), seen, out=np.ones_like(seen), where=seen > 0)
+        np.add.at(self.network.lut, index, self.config.learning_rate * rate * error)
+        np.add.at(net, index, error)
+        np.add.at(total, index, abs(error))
+        self.errors.append(error)
+        self.updates += 1
+
+
+class NTuple8x6TCAgent(NTupleTCAgent, NTuple8x6Agent):
+    """8x6-tuple network trained with temporal coherence."""
+
+
+class NTuple12x6TCAgent(NTupleTCAgent, NTuple12x6Agent):
+    """12x6-tuple network trained with temporal coherence."""

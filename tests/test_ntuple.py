@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from agents.base_agent import Transition
-from agents.ntuple_agent import PATTERNS, NTupleAgent, NTupleNetwork
+from agents.ntuple_agent import PATTERNS, NTupleAgent, NTupleNetwork, NTupleTCAgent
 from agents.registry import create_agent, load_agent
 from env import legal_action_mask, move_board
 from settings import Config
@@ -95,6 +95,20 @@ class NTupleTests(unittest.TestCase):
         self.assertIn("loss", agent.learn())
         np.testing.assert_array_equal(agent.network.lut, before)
         self.assertIsNone(agent.previous)
+
+    def test_temporal_coherence_rates(self):
+        # The 17x4 network has no repeated weights on this board, so each update moves V by 17 * step.
+        agent = NTupleTCAgent(config())
+        board = np.zeros((4, 4), dtype=np.int64)
+        board[0, :2] = 2
+        alpha = agent.config.learning_rate
+        changes = []
+        for error in (10.0, -10.0, 10.0):  # the first two errors cancel: E = 0, A = 20
+            before = agent.network.value(board)
+            agent.td_update(board, before + error)
+            changes.append(agent.network.value(board) - before)
+        # Untouched weights learn at the full rate, like TD(0); opposite errors then stop them.
+        np.testing.assert_allclose(changes, [17 * alpha * 10, -17 * alpha * 10, 0.0], atol=1e-9)
 
     def test_act_is_legal_and_checkpoint_roundtrip(self):
         agent = random_agent()
