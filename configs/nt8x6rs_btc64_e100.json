@@ -1,0 +1,7 @@
+{
+  "algorithm": "nt8x6rs_btc64",
+  "network": "ntuple",
+  "learning_rate": 0.008928571428571428,
+  "gamma": 1.0,
+  "output_dir": "outputs/nt8x6rs_btc64_e100"
+}

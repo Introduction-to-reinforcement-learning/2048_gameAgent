@@ -249,7 +249,12 @@ class NTupleTCAgent(NTupleAgent):
     E and A are created on the first update, so evaluation needs no extra memory. Every save also
     writes them to tc_state.npz beside the checkpoint (latest save only, so it matches final.pt);
     training continued from that checkpoint reads them back.
+    E and A use the value table's type unless coherence_dtype sets one. In long runs A of a frequently
+    read weight passes 1e9, where float32 rounds each added error of a few hundred to a multiple of 64
+    or more, or drops it; float64 keeps them exact at twice the memory.
     """
+    coherence_dtype = None
+
     def __init__(self, config):
         super().__init__(config)
         self.coherence = None  # (E, A), same layout as the value table
@@ -270,12 +275,13 @@ class NTupleTCAgent(NTupleAgent):
         self.updates += 1
 
     def restore_coherence(self):
+        dtype = self.coherence_dtype or self.network.lut.dtype
         if self.coherence_file is not None and self.coherence_file.exists():
             with np.load(self.coherence_file) as saved:
                 if int(saved["env_steps"]) == self.loaded_steps:
-                    return saved["net"], saved["total"]
+                    return saved["net"].astype(dtype, copy=False), saved["total"].astype(dtype, copy=False)
             warnings.warn(f"{self.coherence_file} belongs to another checkpoint; coherence statistics restart")
-        return np.zeros_like(self.network.lut), np.zeros_like(self.network.lut)
+        return np.zeros_like(self.network.lut, dtype=dtype), np.zeros_like(self.network.lut, dtype=dtype)
 
     def save(self, path):
         super().save(path)
@@ -343,6 +349,16 @@ class NTuple8x6RBTCAgent(NTuple8x6BTCAgent):
 class NTuple12x6RBTCAgent(NTuple12x6BTCAgent):
     """12x6 plus the redundant small tuples (144 features), backward temporal coherence."""
     pattern = "12x6r"
+
+
+class NTuple8x6RBTC64Agent(NTuple8x6RBTCAgent):
+    """8x6r backward TC with float64 E and A (exact in long runs)."""
+    coherence_dtype = np.float64
+
+
+class NTuple12x6RBTC64Agent(NTuple12x6RBTCAgent):
+    """12x6r backward TC with float64 E and A (exact in long runs)."""
+    coherence_dtype = np.float64
 
 
 # Optimistic initialization (Guei et al., 2021): every afterstate starts at V_init, so states the

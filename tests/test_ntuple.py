@@ -126,6 +126,17 @@ class NTupleTests(unittest.TestCase):
             restored.td_update(board, before + 10.0)
             self.assertAlmostEqual(restored.network.value(board) - before, 17 * alpha * 10 / 3)
 
+        # float64 statistics beside a float32 value table: A of a frequent weight past 1e10 still counts
+        # an error of 300 (float32 statistics would drop it).
+        class Float32TC(NTupleTCAgent):
+            dtype, coherence_dtype = np.float32, np.float64
+
+        agent = Float32TC(config())
+        agent.td_update(board, 0.0)
+        agent.coherence[1][:] = 1e10
+        agent.td_update(board, agent.network.value(board) + 300.0)
+        np.testing.assert_allclose(agent.coherence[1][agent.network.indices(board)] - 1e10, 300.0, atol=1e-3)
+
     def test_backward_updates(self):
         # Rows (2, 2), (4, 4), (8, 8) merged left: rewards 4, 8, 16.
         boards = []
