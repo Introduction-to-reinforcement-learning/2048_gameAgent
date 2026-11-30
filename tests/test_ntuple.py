@@ -6,7 +6,7 @@ import numpy as np
 
 from agents.base_agent import Transition
 from agents.ntuple_agent import (PATTERNS, REDUNDANT, SYMMETRIES, NTupleAgent, NTupleBackwardTCAgent, NTupleNetwork,
-                                 NTupleTCAgent)
+                                 NTupleTCAgent, afterstates)
 from agents.registry import create_agent, load_agent
 from env import legal_action_mask, move_board
 from settings import Config
@@ -168,11 +168,26 @@ class NTupleTests(unittest.TestCase):
             loaded = Optimistic(config()).load(Path(d) / "final.pt")
         self.assertAlmostEqual(loaded.network.value(board), 1000.0 - 17)
 
+    def test_table_moves_match_env(self):
+        network = NTupleNetwork(PATTERNS["17x4"])
+        rng = np.random.default_rng(4)
+        for _ in range(300):
+            board = np.where(rng.random((4, 4)) < 0.3, 0, 2 ** rng.integers(1, 16, size=(4, 4)))
+            boards, gains = afterstates(network.exponents(board))
+            for action in range(4):
+                after, score, _ = move_board(board, action)
+                np.testing.assert_array_equal(boards[action], network.exponents(after))
+                self.assertEqual(gains[action], score)
+
     def test_act_is_legal_and_checkpoint_roundtrip(self):
         agent = random_agent()
         rng = np.random.default_rng(1)
         boards = [rng.choice([0, 2, 4, 8, 16], size=(4, 4)) for _ in range(20)]
         boards = [b for b in boards if legal_action_mask(b).any()]
+        for board in boards:  # act() picks the first legal move with the highest score gain + V(afterstate)
+            q = [(r + agent.network.value(after), -a) for a in np.flatnonzero(legal_action_mask(board))
+                 for after, r, _ in [move_board(board, a)]]
+            self.assertEqual(agent.act(board, legal_action_mask(board)).action, -max(q)[1])
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "model.pt"
             agent.env_steps = 123

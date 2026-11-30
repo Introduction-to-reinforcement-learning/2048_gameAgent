@@ -5,6 +5,7 @@ lookup-table weights indexed by the tile exponents on fixed groups of cells.
 Actions maximize immediate score + V(afterstate); the random tile spawns supply exploration.
 Use reward='score' so the TD target and the action values share the same scale.
 """
+from functools import lru_cache
 from pathlib import Path
 import warnings
 import numpy as np
@@ -41,6 +42,40 @@ PATTERNS["12x6r"] = PATTERNS["12x6"] + REDUNDANT
 # The 8 rotations/reflections as cell maps: the transformed board is board.ravel()[t].
 GRID = np.arange(16).reshape(4, 4)
 SYMMETRIES = [m.ravel() for k in range(4) for m in (np.rot90(GRID, k), np.rot90(GRID, k).T)]
+LINE_CODE = 16 ** np.arange(3, -1, -1)  # a line of 4 exponents as one base-16 number, first cell highest
+
+
+@lru_cache(maxsize=None)
+def slide_table():
+    """Every line of 4 exponents slid toward its first cell, and the score of its merges, as in env.move_board."""
+    moved = np.zeros((16 ** 4, 4), dtype=np.int64)
+    gain = np.zeros(16 ** 4, dtype=np.int64)
+    for code in range(16 ** 4):
+        tiles = [e for e in (code >> 12, (code >> 8) & 15, (code >> 4) & 15, code & 15) if e]
+        out, i = [], 0
+        while i < len(tiles):
+            if i + 1 < len(tiles) and tiles[i] == tiles[i + 1]:
+                out.append(tiles[i] + 1)
+                gain[code] += 2 ** (tiles[i] + 1)
+                i += 2
+            else:
+                out.append(tiles[i])
+                i += 1
+        moved[code, :len(out)] = out
+    return moved, gain
+
+
+def afterstates(exponents):
+    """Exponent boards (4, 16) after each move in env action order (up, left, right, down), and the score gains.
+
+    Each move slides the lines of a transposed or mirrored view toward their first cell, then undoes the view.
+    """
+    e = exponents.reshape(4, 4)
+    lines = np.stack([e.T, e, e[:, ::-1], e[::-1].T]) @ LINE_CODE  # (move, line)
+    moved, gain = slide_table()
+    m = moved[lines]
+    boards = np.stack([m[0].T, m[1], m[2][:, ::-1], m[3].T[::-1]])
+    return boards.reshape(4, 16), gain[lines].sum(axis=1)
 
 
 class NTupleNetwork:
@@ -61,14 +96,23 @@ class NTupleNetwork:
         self.place = values ** np.arange(width - 1, -1, -1)
         self.lut = np.zeros(sum(sizes), dtype=dtype)
 
-    def indices(self, board):
+    def exponents(self, board):
         board = np.asarray(board).ravel()
-        exponents = np.zeros(17, dtype=np.int64)
+        exponents = np.zeros(16, dtype=np.int64)
         filled = np.flatnonzero(board)
         exponents[filled] = np.log2(board[filled]).astype(np.int64)
-        if exponents.max() >= self.values:
+        return exponents
+
+    def indices(self, board):
+        return self.indices_of(self.exponents(board)[None])[0]
+
+    def indices_of(self, exponents):
+        """Weight indices (boards, features) for a batch of boards given as exponents (boards, 16)."""
+        padded = np.zeros((len(exponents), 17), dtype=np.int64)  # cell 16 is the padding cell
+        padded[:, :16] = exponents
+        if padded.max() >= self.values:
             raise ValueError(f"Tile exceeds the n-tuple range (2^{self.values - 1})")
-        return self.offsets + exponents[self.cells] @ self.place
+        return self.offsets + padded[:, self.cells] @ self.place
 
     def value(self, board):
         return float(self.lut[self.indices(board)].sum())
@@ -92,35 +136,48 @@ class NTupleAgent(BaseAgent):
         self.env_steps = 0
         self.updates = 0
         self.pending = None
-        self.previous = None  # afterstate waiting for the next reward to form its target
+        self.previous = None  # weight indices of the afterstate waiting for the next reward to form its target
+        self.chosen = None  # (state, action, afterstate weight indices) of the last act(), reused by learn()
         self.errors = []
 
     def act(self, state, action_mask, training=False):
-        best_value, best_action = -np.inf, None
-        for action in np.flatnonzero(action_mask):
-            afterstate, reward, _ = move_board(state, int(action))
-            value = reward + self.network.value(afterstate)
-            if value > best_value:
-                best_value, best_action = value, int(action)
-        if best_action is None:
+        legal = np.flatnonzero(action_mask)
+        if not len(legal):
             raise ValueError("act() requires at least one legal action; do not select actions in terminal states")
-        return ActionResult(best_action)
+        # All moves at once from a table of line moves; same afterstates and scores as env.move_board.
+        exponents = self.network.exponents(state)
+        if exponents.max() >= self.network.values:
+            raise ValueError(f"Tile exceeds the n-tuple range (2^{self.network.values - 1})")
+        boards, gains = afterstates(exponents)
+        index = self.network.indices_of(boards[legal])
+        # Score gain + V(afterstate); argmax keeps the first of equal values, the lowest action id.
+        values = [int(g) + float(w.sum()) for g, w in zip(gains[legal], self.network.lut[index])]
+        best = int(np.argmax(values))
+        self.chosen = (np.array(state), int(legal[best]), index[best])
+        return ActionResult(int(legal[best]))
 
     def observe(self, transition):
         self.pending = transition
         self.env_steps += 1
 
+    def afterstate_index(self, transition):
+        """Weight indices of the transition's afterstate, taken from act() when it chose this move."""
+        chosen, self.chosen = self.chosen, None
+        if chosen is not None and chosen[1] == transition.action and np.array_equal(chosen[0], transition.state):
+            return chosen[2]
+        return self.network.indices(move_board(transition.state, transition.action)[0])
+
     def learn(self):
         t, self.pending = self.pending, None
         if t is None:
             return {}
-        afterstate = move_board(t.state, t.action)[0]
+        index = self.afterstate_index(t)
         # V(s'_prev) <- r + gamma * V(s'): the reward of this move closes the previous afterstate.
         if self.previous is not None:
-            self.td_update(self.previous, t.reward + self.config.gamma * self.network.value(afterstate))
-        self.previous = afterstate
+            self.update_weights(self.previous, t.reward + self.config.gamma * float(self.network.lut[index].sum()))
+        self.previous = index
         if t.terminated:
-            self.td_update(afterstate, 0.0)
+            self.update_weights(index, 0.0)
         if not (t.terminated or t.truncated):
             return {}
         # A truncated tail has no target yet, so its last afterstate is left unchanged.
@@ -134,8 +191,13 @@ class NTupleAgent(BaseAgent):
                 "updates": self.updates}
 
     def td_update(self, afterstate, target):
-        error = target - self.network.value(afterstate)
-        self.network.update(afterstate, self.config.learning_rate * error)
+        self.update_weights(self.network.indices(afterstate), target)
+
+    def update_weights(self, index, target):
+        """Move V(afterstate), given by its weight indices, toward the target."""
+        error = target - float(self.network.lut[index].sum())
+        # add.at also counts an entry twice when two symmetric placements read the same weight.
+        np.add.at(self.network.lut, index, self.config.learning_rate * error)
         self.errors.append(error)
         self.updates += 1
 
@@ -194,11 +256,10 @@ class NTupleTCAgent(NTupleAgent):
         self.coherence_file = None  # saved E and A to read when training continues after load()
         self.loaded_steps = None  # env_steps of the loaded checkpoint, which the saved E and A must match
 
-    def td_update(self, afterstate, target):
+    def update_weights(self, index, target):
         if self.coherence is None:
             self.coherence = self.restore_coherence()
         net, total = self.coherence
-        index = self.network.indices(afterstate)
         error = target - float(self.network.lut[index].sum())
         seen = total[index]
         rate = np.divide(np.abs(net[index]), seen, out=np.ones_like(seen), where=seen > 0)
@@ -240,21 +301,21 @@ class NTupleBackwardTCAgent(NTupleTCAgent):
     """
     def __init__(self, config):
         super().__init__(config)
-        self.episode = []  # (afterstate, reward of the move that made it) since the episode began
+        self.episode = []  # (afterstate weight indices, reward of the move that made it) since the episode began
 
     def learn(self):
         t, self.pending = self.pending, None
         if t is None:
             return {}
-        self.episode.append((move_board(t.state, t.action)[0], t.reward))
+        self.episode.append((self.afterstate_index(t), t.reward))
         if not (t.terminated or t.truncated):
             return {}
         episode, self.episode = self.episode, []
         if t.terminated:
-            self.td_update(episode[-1][0], 0.0)
+            self.update_weights(episode[-1][0], 0.0)
         # As in forward TD, a truncated tail has no target yet and its last afterstate is left unchanged.
-        for (afterstate, _), (following, reward) in zip(episode[-2::-1], episode[:0:-1]):
-            self.td_update(afterstate, reward + self.config.gamma * self.network.value(following))
+        for (index, _), (following, reward) in zip(episode[-2::-1], episode[:0:-1]):
+            self.update_weights(index, reward + self.config.gamma * float(self.network.lut[following].sum()))
         return self.episode_metrics()
 
 
