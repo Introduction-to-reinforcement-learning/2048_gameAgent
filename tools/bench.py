@@ -10,6 +10,10 @@ The shared train.py and evaluate.py are called unchanged as subprocesses. Develo
     python tools/bench.py run --config configs/nt17x4_td0.json
     python tools/bench.py plot
 
+``run --resume <earlier run>`` continues that run's final checkpoint for --steps more steps
+(tools/resume.py, seed + 1 by default). Its steps, games and wall-clock time continue from the
+earlier run, and its curve.csv starts with the earlier run's rows.
+
 Outputs go to outputs/bench/<name>/ (train/, eval/, curve.csv) and outputs/bench/compare.png|md.
 The default run name is the config file name; the root config.json uses <algorithm>_<network>.
 Folders starting with "_" (for example _archive/) are ignored by ``plot``.
@@ -118,22 +122,31 @@ def cmd_run(args):
         raw = json.loads(config_path.read_text(encoding="utf-8-sig"))
         raw.update(total_steps=args.steps, checkpoint_every=args.every,
                    output_dir=train_dir.relative_to(ROOT).as_posix())
-        if args.seed is not None:
-            raw["seed"] = args.seed
-        (run_dir / "config_input.json").write_text(json.dumps(raw, indent=2), encoding="utf-8")
         try:
             source = config_path.relative_to(ROOT).as_posix()
         except ValueError:
             source = str(config_path)
         meta = {"name": name, "source_config": source, **git_state(),
                 "started": time.strftime("%Y-%m-%d %H:%M:%S")}
-        print(f"[{name}] training {args.steps} steps, checkpoint every {args.every} "
+        command = [sys.executable, "train.py", "--config", str(run_dir / "config_input.json")]
+        if args.resume:
+            earlier = BENCH / args.resume
+            earlier_config = json.loads((earlier / "train" / "config.json").read_text(encoding="utf-8"))
+            earlier_start = json.loads((earlier / "meta.json").read_text(encoding="utf-8")).get("start_step", 0)
+            raw["seed"] = earlier_config["seed"] + 1  # new games, still reproducible
+            meta.update(resumed_from=args.resume, start_step=earlier_start + earlier_config["total_steps"])
+            command = [sys.executable, "tools/resume.py", "--checkpoint", str(earlier / "train" / "final.pt"),
+                       "--config", str(run_dir / "config_input.json")]
+        if args.seed is not None:
+            raw["seed"] = args.seed
+        (run_dir / "config_input.json").write_text(json.dumps(raw, indent=2), encoding="utf-8")
+        resumed = f" from {args.resume} at step {meta['start_step']:,}" if args.resume else ""
+        print(f"[{name}] training {args.steps} steps{resumed}, checkpoint every {args.every} "
               f"(commit {meta['commit']}{', uncommitted changes' if meta['dirty'] else ''})", flush=True)
         with (run_dir / "train_log.txt").open("w", encoding="utf-8") as f:
-            code = subprocess.run([sys.executable, "train.py", "--config", str(run_dir / "config_input.json")],
-                                  cwd=ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
+            code = subprocess.run(command, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
         if code:
-            raise SystemExit(f"train.py exited with {code}; see {run_dir / 'train_log.txt'}")
+            raise SystemExit(f"Training exited with {code}; see {run_dir / 'train_log.txt'}")
         meta["finished"] = time.strftime("%Y-%m-%d %H:%M:%S")
         (run_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
@@ -143,7 +156,16 @@ def cmd_run(args):
     settings_file.parent.mkdir(parents=True, exist_ok=True)
     settings_file.write_text(json.dumps(eval_settings), encoding="utf-8")
 
-    points = checkpoints(train_dir)
+    # A resumed run counts steps, games and time on from the run it continues.
+    meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    start, earlier_rows = meta.get("start_step", 0), []
+    if meta.get("resumed_from"):
+        with (BENCH / meta["resumed_from"] / "curve.csv").open(encoding="utf-8", newline="") as f:
+            earlier_rows = list(csv.DictReader(f))
+    games0 = int(earlier_rows[-1]["train_games"]) if earlier_rows else 0
+    wall0 = float(earlier_rows[-1]["train_wall_s"]) if earlier_rows else 0.0
+
+    points = [(start + step, path) for step, path in checkpoints(train_dir)]
     print(f"[{name}] evaluating {len(points)} checkpoints x {args.episodes} episodes", flush=True)
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         statuses = list(pool.map(lambda p: run_evaluation(
@@ -158,12 +180,12 @@ def cmd_run(args):
         if status == "truncated":
             print(f"  WARNING step {step}: truncated episodes were excluded; raise --max-steps")
         stats = episode_stats(run_dir / "eval" / f"step_{step:07d}")
-        rows.append({"name": name, "step": step, "train_games": sum(s <= step for s in finished_at),
-                     "train_wall_s": round(path.stat().st_mtime - started, 1), **stats})
+        rows.append({"name": name, "step": step, "train_games": games0 + sum(s <= step - start for s in finished_at),
+                     "train_wall_s": round(wall0 + path.stat().st_mtime - started, 1), **stats})
     with (run_dir / "curve.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=CURVE_FIELDS)
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(earlier_rows + rows)
     for r in rows:
         mean = f"{r['mean']:>10,.1f} ± {r['ci95'] or 0:,.1f}" if r["mean"] is not None else "no completed episodes"
         print(f"  step {r['step']:>9,} | games {r['train_games']:>6,} | mean {mean} | max tile {r['max_tile']}")
@@ -273,6 +295,7 @@ def main():
     run.add_argument("--steps", type=int, default=500_000, help="Training budget in environment steps")
     run.add_argument("--every", type=int, default=50_000, help="Checkpoint interval in environment steps")
     run.add_argument("--seed", type=int, help="Override the training seed")
+    run.add_argument("--resume", metavar="RUN", help="Continue the final checkpoint of this bench run for --steps more steps")
     run.add_argument("--jobs", type=int, default=3, help="Parallel evaluation processes")
     run.set_defaults(func=cmd_run)
 

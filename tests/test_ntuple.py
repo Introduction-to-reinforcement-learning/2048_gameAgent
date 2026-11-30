@@ -115,9 +115,25 @@ class NTupleTests(unittest.TestCase):
             agent.save(Path(d) / "final.pt")
             restored = NTupleTCAgent(config()).load(Path(d) / "final.pt")
             self.assertIsNone(restored.coherence)  # read only when training continues
+            restored.env_steps += 2  # resumed training observes steps before its first update
             before = restored.network.value(board)
             restored.td_update(board, before + 10.0)
             self.assertAlmostEqual(restored.network.value(board) - before, 17 * alpha * 10 / 3)
+
+    def test_optimistic_initialization(self):
+        class Optimistic(NTupleAgent):
+            initial_value = 1000.0
+
+        agent = Optimistic(config())
+        rng = np.random.default_rng(3)
+        for board in [np.zeros((4, 4), dtype=np.int64)] + [rng.choice([0, 2, 4, 8], size=(4, 4)) for _ in range(3)]:
+            self.assertAlmostEqual(agent.network.value(board), 1000.0)  # every afterstate starts at V_init
+        # Loading a checkpoint keeps the trained weights instead of re-initializing them.
+        agent.network.update(board, -1.0)
+        with tempfile.TemporaryDirectory() as d:
+            agent.save(Path(d) / "final.pt")
+            loaded = Optimistic(config()).load(Path(d) / "final.pt")
+        self.assertAlmostEqual(loaded.network.value(board), 1000.0 - 17)
 
     def test_act_is_legal_and_checkpoint_roundtrip(self):
         agent = random_agent()

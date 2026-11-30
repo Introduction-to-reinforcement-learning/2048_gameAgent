@@ -73,12 +73,16 @@ class NTupleNetwork:
 
 
 class NTupleAgent(BaseAgent):
-    """17x4-tuple afterstate TD(0). Subclasses change the network shapes or the update rule."""
+    """17x4-tuple afterstate TD(0). Subclasses change the network shapes, the update rule or the initial value."""
     pattern, symmetric, dtype = "17x4", False, np.float64
+    initial_value = 0.0  # value of every afterstate before training; > 0 is optimistic initialization
 
     def __init__(self, config):
         self.config = config.validate()
         self.network = NTupleNetwork(PATTERNS[self.pattern], self.symmetric, dtype=self.dtype)
+        if self.initial_value:
+            # Spread evenly over the weights one board reads (Guei et al., 2021, eq. 12).
+            self.network.lut[:] = self.initial_value / len(self.network.cells)
         self.env_steps = 0
         self.updates = 0
         self.pending = None
@@ -179,6 +183,7 @@ class NTupleTCAgent(NTupleAgent):
         super().__init__(config)
         self.coherence = None  # (E, A), same layout as the value table
         self.coherence_file = None  # saved E and A to read when training continues after load()
+        self.loaded_steps = None  # env_steps of the loaded checkpoint, which the saved E and A must match
 
     def td_update(self, afterstate, target):
         if self.coherence is None:
@@ -197,7 +202,7 @@ class NTupleTCAgent(NTupleAgent):
     def restore_coherence(self):
         if self.coherence_file is not None and self.coherence_file.exists():
             with np.load(self.coherence_file) as saved:
-                if int(saved["env_steps"]) == self.env_steps:
+                if int(saved["env_steps"]) == self.loaded_steps:
                     return saved["net"], saved["total"]
             warnings.warn(f"{self.coherence_file} belongs to another checkpoint; coherence statistics restart")
         return np.zeros_like(self.network.lut), np.zeros_like(self.network.lut)
@@ -213,6 +218,7 @@ class NTupleTCAgent(NTupleAgent):
     def load(self, path):
         super().load(path)
         self.coherence, self.coherence_file = None, Path(path).with_name("tc_state.npz")
+        self.loaded_steps = self.env_steps
         return self
 
 
@@ -222,3 +228,27 @@ class NTuple8x6TCAgent(NTupleTCAgent, NTuple8x6Agent):
 
 class NTuple12x6TCAgent(NTupleTCAgent, NTuple12x6Agent):
     """12x6-tuple network trained with temporal coherence."""
+
+
+# Optimistic initialization (Guei et al., 2021): every afterstate starts at V_init, so states the
+# agent has not tried look better than tried ones and are explored without random moves. The paper
+# sets V_init near the average score expected from the planned training; 80k is about where the
+# 40M-step runs ended (57k-70k).
+class NTuple8x6OTDAgent(NTuple8x6Agent):
+    """8x6 TD(0) with optimistic initialization (OTD)."""
+    initial_value = 80_000
+
+
+class NTuple12x6OTDAgent(NTuple12x6Agent):
+    """12x6 TD(0) with optimistic initialization (OTD)."""
+    initial_value = 80_000
+
+
+class NTuple8x6OTCAgent(NTuple8x6TCAgent):
+    """8x6 TC with optimistic initialization (OTC)."""
+    initial_value = 80_000
+
+
+class NTuple12x6OTCAgent(NTuple12x6TCAgent):
+    """12x6 TC with optimistic initialization (OTC)."""
+    initial_value = 80_000
