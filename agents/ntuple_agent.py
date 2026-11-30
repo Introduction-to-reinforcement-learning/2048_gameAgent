@@ -350,12 +350,64 @@ class NTupleBackwardTCAgent(NTupleTCAgent):
         if not (t.terminated or t.truncated):
             return {}
         episode, self.episode = self.episode, []
-        if t.terminated:
+        self.backward_update(episode, t.terminated)
+        return self.episode_metrics()
+
+    def backward_update(self, episode, terminated):
+        """Update (afterstate weight indices, reward of the move that made it) pairs from the last to the first."""
+        if terminated:
             self.update_weights(episode[-1][0], 0.0)
         # As in forward TD, a truncated tail has no target yet and its last afterstate is left unchanged.
         for (index, _), (following, reward) in zip(episode[-2::-1], episode[:0:-1]):
             self.update_weights(index, reward + self.config.gamma * float(self.network.lut[following].sum()))
-        return self.episode_metrics()
+
+
+class NTupleRestartMixin:
+    """Restart (Matsuzaki, 2017; Algorithm 3 of his report KUTBTR2017-001), for backward TC agents.
+
+    When a game ends naturally, play again from the board in the middle of the segment that just ended,
+    and repeat from the middle of each new segment until at most restart_length (L) moves would follow
+    the middle. Restarted segments see the late game again with new random tiles. The training loop
+    asks next_start() for the board after every episode, so restarted moves count as training steps.
+
+    Each segment is learned backward as soon as it ends, together with the afterstate just before its
+    first board (s'_{m-1}, kept from the earlier segment). A game cut by the step budget is not restarted.
+    """
+    restart_length = 100  # L: restart only while more than L moves follow the middle
+    # Restarts per game, only a guard against endless chains (Algorithm 3 has no limit). A restarted segment
+    # often outlives the rest of the old one, so chains run long: 23 restarts at L = 20 in 300k steps.
+    restart_cap = 1000
+
+    def __init__(self, config):
+        super().__init__(config)
+        self.history = []  # (board before the move, afterstate weight indices, reward) of this game and its restarts
+        self.segment_start = 0  # index in history where the current segment began
+        self.depth = 0  # restarts so far in this game; 0 is the game from an empty board
+        self.start_board = None
+
+    def learn(self):
+        t, self.pending = self.pending, None
+        if t is None:
+            return {}
+        self.history.append((t.state, self.afterstate_index(t), t.reward))
+        if not (t.terminated or t.truncated):
+            return {}
+        start, depth, end = self.segment_start, self.depth, len(self.history)
+        self.backward_update([(index, reward) for _, index, reward in self.history[max(start - 1, 0):]],
+                             t.terminated)
+        middle = (start + end) // 2
+        if t.terminated and end - middle > self.restart_length and depth < self.restart_cap:
+            self.start_board = self.history[middle][0].copy()
+            del self.history[middle:]
+            self.segment_start, self.depth = middle, depth + 1
+        else:
+            self.history, self.segment_start, self.depth, self.start_board = [], 0, 0, None
+        return {**self.episode_metrics(), "segment_depth": depth, "segment_start": start, "segment_moves": end - start}
+
+    def next_start(self):
+        """Board to continue from after the episode that just ended, or None for a new game."""
+        board, self.start_board = self.start_board, None
+        return board
 
 
 class NTuple8x6TCAgent(NTupleTCAgent, NTuple8x6Agent):
@@ -403,6 +455,33 @@ class NTuple8x6RMobilityBTCAgent(NTuple8x6RBTCAgent):
 class NTuple12x6RBTC64Agent(NTuple12x6RBTCAgent):
     """12x6r backward TC with float64 E and A (exact in long runs)."""
     coherence_dtype = np.float64
+
+
+# Restart variants by L. L = 100 is the report's value; games there were over 4x longer than ours (about
+# 1,800 moves at 2M), so smaller L restarts as close to the end as the report did.
+class NTuple8x6RRestart100BTCAgent(NTupleRestartMixin, NTuple8x6RBTCAgent):
+    """8x6r backward TC with restart, L = 100."""
+    restart_length = 100
+
+
+class NTuple8x6RRestart20BTCAgent(NTupleRestartMixin, NTuple8x6RBTCAgent):
+    """8x6r backward TC with restart, L = 20."""
+    restart_length = 20
+
+
+class NTuple8x6RRestart5BTCAgent(NTupleRestartMixin, NTuple8x6RBTCAgent):
+    """8x6r backward TC with restart, L = 5 (Matsuzaki 2021: a new game once a segment is 10 moves or less)."""
+    restart_length = 5
+
+
+class NTuple12x6RRestart100BTCAgent(NTupleRestartMixin, NTuple12x6RBTCAgent):
+    """12x6r backward TC with restart, L = 100."""
+    restart_length = 100
+
+
+class NTuple12x6RRestart20BTCAgent(NTupleRestartMixin, NTuple12x6RBTCAgent):
+    """12x6r backward TC with restart, L = 20."""
+    restart_length = 20
 
 
 # Optimistic initialization (Guei et al., 2021): every afterstate starts at V_init, so states the

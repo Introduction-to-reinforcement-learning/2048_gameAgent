@@ -1,15 +1,22 @@
 """Run: python -m unittest discover -s tests -v"""
+import contextlib
+import csv
+import io
+import json
 import tempfile
 from pathlib import Path
 import unittest
+from unittest import mock
 import numpy as np
 
+import train
 from agents.base_agent import Transition
 from agents.ntuple_agent import (PATTERNS, REDUNDANT, SYMMETRIES, TABLES, NTupleAgent, NTupleBackwardTCAgent,
-                                 NTupleNetwork, NTupleTCAgent, afterstates)
+                                 NTupleNetwork, NTupleRestartMixin, NTupleTCAgent, afterstates)
 from agents.registry import create_agent, load_agent
 from env import legal_action_mask, move_board
 from settings import Config
+from tools import bench
 
 
 def config():
@@ -186,6 +193,96 @@ class NTupleTests(unittest.TestCase):
         agent.observe(transition(boards[1], 1, truncated=True))
         self.assertEqual(agent.learn()["updates"], 4)
         self.assertEqual(agent.episode, [])
+
+    def test_restart_segments(self):
+        class Restart(NTupleRestartMixin, NTupleBackwardTCAgent):
+            restart_length = 2
+
+        agent = Restart(config())
+        rng = np.random.default_rng(5)
+
+        def boards(n):
+            return [rng.choice([0, 2, 4, 8, 16], size=(4, 4)) for _ in range(n)]
+
+        def play(game, end="terminated"):
+            for k, board in enumerate(game):
+                last = k == len(game) - 1
+                agent.observe(transition(board, 1, terminated=last and end == "terminated",
+                                         truncated=last and end == "truncated"))
+                metrics = agent.learn()
+            m = metrics
+            return m["segment_depth"], m["segment_start"], m["segment_moves"], m["updates"]
+
+        game = boards(10)
+        self.assertEqual(play(game), (0, 0, 10, 10))
+        # Moves 0..9 end: restart from the board of move 5, handed out once.
+        np.testing.assert_array_equal(agent.next_start(), game[5])
+        self.assertIsNone(agent.next_start())
+        # The restarted segment of 4 moves is learned together with the afterstate of move 4: 4 + 1 updates.
+        self.assertEqual(play([game[5]] + boards(3)), (1, 5, 4, 15))
+        # Its middle (5 + 9) // 2 = 7 leaves 2 <= L moves after it, so the next game starts from an empty board.
+        self.assertIsNone(agent.next_start())
+        self.assertEqual(agent.history, [])
+
+        # restart_cap stops a chain even when the segment is long.
+        agent.restart_cap = 1
+        play(game)
+        self.assertEqual(play([agent.next_start()] + boards(9))[:3], (1, 5, 10))
+        self.assertIsNone(agent.next_start())
+        # A game cut by the step budget is learned without a terminal update and never restarted.
+        updates = agent.updates
+        self.assertEqual(play(game, end="truncated")[:3], (0, 0, 10))
+        self.assertEqual(agent.updates - updates, 9)
+        self.assertIsNone(agent.next_start())
+        self.assertEqual(agent.history, [])
+
+    def test_train_loop_restart_hook(self):
+        class SmallRestart(NTupleRestartMixin, NTupleBackwardTCAgent):  # 17x4 network: fast to build
+            restart_length = 5
+
+        def run(directory):
+            cfg = Config(algorithm="nt17x4_td0", network="ntuple", learning_rate=0.0025, gamma=1.0,
+                         total_steps=3000, checkpoint_every=3000, output_dir=str(Path(directory) / "run")).validate()
+            agent = SmallRestart(cfg)
+            handed, continued = [], []
+            next_start, act = agent.next_start, agent.act
+
+            def record_start():
+                handed.append(next_start())
+                return handed[-1]
+
+            def record_act(state, mask, training=False):
+                if len(continued) < len(handed):  # first move after the training loop asked for a board
+                    continued.append(state.copy())
+                return act(state, mask, training)
+
+            agent.next_start, agent.act = record_start, record_act
+            with mock.patch("train.create_agent", lambda _config: agent), contextlib.redirect_stdout(io.StringIO()):
+                train.train(cfg)
+            out = Path(cfg.output_dir)
+            with (out / "train_episodes.csv").open(encoding="utf-8-sig") as f:
+                episodes = list(csv.DictReader(f))
+            with (out / "train_updates.csv").open(encoding="utf-8-sig") as f:
+                depth = {int(r["env_steps"]): json.loads(r["metrics_json"])["segment_depth"] for r in csv.DictReader(f)}
+            return agent, handed, continued, episodes, depth, bench.restarted_segments(out)
+
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            agent, handed, continued, episodes, depth, restarted = run(d1)
+            again = run(d2)
+        # A handed-out board is where the next episode continues, with no new tile; None starts a fresh game.
+        for board, state in zip(handed, continued):
+            if board is not None:
+                np.testing.assert_array_equal(state, board)
+            else:
+                self.assertEqual(np.count_nonzero(state), 2)
+        self.assertGreater(sum(b is not None for b in handed), 0)
+        # Restarted moves are ordinary training steps: segment lengths add up to the budget.
+        self.assertEqual(sum(int(e["steps"]) for e in episodes), 3000)
+        self.assertEqual(restarted, {step for step, d in depth.items() if d > 0})
+        self.assertEqual({int(e["env_steps"]) for e in episodes}, set(depth))
+        # Same seed, same run.
+        self.assertEqual(episodes, again[3])
+        np.testing.assert_array_equal(agent.network.lut, again[0].network.lut)
 
     def test_optimistic_initialization(self):
         class Optimistic(NTupleAgent):

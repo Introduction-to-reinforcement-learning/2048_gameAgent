@@ -4,7 +4,7 @@
    checkpoint on development seeds.
 2. ``plot`` draws every finished run on one comparison chart and writes a summary table.
 
-The shared train.py and evaluate.py are called unchanged as subprocesses. Development seeds
+The shared train.py and evaluate.py are called as subprocesses. Development seeds
 (default 100000+) are kept separate from the official evaluation seeds (2026+).
 
     python tools/bench.py run --config configs/nt17x4_td0.json
@@ -99,6 +99,17 @@ def checkpoints(train_dir):
     return sorted(items + [(total, train_dir / "final.pt")])
 
 
+def restarted_segments(train_dir):
+    """env_steps at which a restarted segment ended. Restart agents (docs/17) report segment_depth when a game
+    or segment ends; rows with depth > 0 in train_episodes.csv did not start from an empty board."""
+    with (train_dir / "train_updates.csv").open(encoding="utf-8-sig", newline="") as f:
+        rows = csv.DictReader(f)
+        first = next(rows, None)
+        if first is None or "segment_depth" not in first["metrics_json"]:
+            return set()  # not a restart agent (DQN logs are long, so stop after one row)
+        return {int(r["env_steps"]) for r in [first, *rows] if json.loads(r["metrics_json"])["segment_depth"] > 0}
+
+
 def ensure_baselines(episodes, seed, max_steps):
     for name in ("random", "greedy"):
         run_evaluation(BENCH / "_baselines" / f"{name}_e{episodes}_s{seed}",
@@ -172,8 +183,10 @@ def cmd_run(args):
             run_dir / "eval" / f"step_{p[0]:07d}", args.episodes, args.eval_seed, args.max_steps,
             checkpoint=p[1]), points))
 
+    restarted = restarted_segments(train_dir)  # train_games counts games from an empty board only
     with (train_dir / "train_episodes.csv").open(encoding="utf-8-sig", newline="") as f:
-        finished_at = [int(r["env_steps"]) for r in csv.DictReader(f) if r["terminated"] == "True"]
+        finished_at = [int(r["env_steps"]) for r in csv.DictReader(f)
+                       if r["terminated"] == "True" and int(r["env_steps"]) not in restarted]
     started = (train_dir / "config.json").stat().st_mtime
     rows = []
     for (step, path), status in zip(points, statuses):
