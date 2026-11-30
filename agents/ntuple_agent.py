@@ -32,6 +32,12 @@ PATTERNS = {
              [0, 1, 2, 5, 6, 7], [0, 1, 2, 3, 7, 11], [3, 4, 5, 6, 7, 10], [0, 1, 5, 6, 7, 11],
              [0, 1, 2, 3, 4, 7], [1, 3, 4, 5, 6, 7], [1, 2, 3, 5, 7, 11], [0, 4, 5, 6, 7, 11]],
 }
+# Redundant encoding (Jaskowski, 2018): small tuples lying inside the 6-tuples (edge and inner 4-lines, corner
+# and edge 2x2 squares, 3-lines). They add no expressiveness, but each sees its patterns far more often, so
+# what is learned there generalizes faster. Every one fits inside a 6-tuple of both 8x6 and 12x6.
+REDUNDANT = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 4, 5], [1, 2, 5, 6], [0, 1, 2], [4, 5, 6]]
+PATTERNS["8x6r"] = PATTERNS["8x6"] + REDUNDANT
+PATTERNS["12x6r"] = PATTERNS["12x6"] + REDUNDANT
 # The 8 rotations/reflections as cell maps: the transformed board is board.ravel()[t].
 GRID = np.arange(16).reshape(4, 4)
 SYMMETRIES = [m.ravel() for k in range(4) for m in (np.rot90(GRID, k), np.rot90(GRID, k).T)]
@@ -266,6 +272,16 @@ class NTuple8x6BTCAgent(NTupleBackwardTCAgent, NTuple8x6Agent):
 
 class NTuple12x6BTCAgent(NTupleBackwardTCAgent, NTuple12x6Agent):
     """12x6-tuple network trained with backward temporal coherence."""
+
+
+class NTuple8x6RBTCAgent(NTuple8x6BTCAgent):
+    """8x6 plus the redundant small tuples (112 features), backward temporal coherence."""
+    pattern = "8x6r"
+
+
+class NTuple12x6RBTCAgent(NTuple12x6BTCAgent):
+    """12x6 plus the redundant small tuples (144 features), backward temporal coherence."""
+    pattern = "12x6r"
 
 
 # Optimistic initialization (Guei et al., 2021): every afterstate starts at V_init, so states the

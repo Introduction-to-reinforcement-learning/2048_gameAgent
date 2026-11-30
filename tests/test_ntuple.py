@@ -5,7 +5,8 @@ import unittest
 import numpy as np
 
 from agents.base_agent import Transition
-from agents.ntuple_agent import PATTERNS, NTupleAgent, NTupleBackwardTCAgent, NTupleNetwork, NTupleTCAgent
+from agents.ntuple_agent import (PATTERNS, REDUNDANT, SYMMETRIES, NTupleAgent, NTupleBackwardTCAgent, NTupleNetwork,
+                                 NTupleTCAgent)
 from agents.registry import create_agent, load_agent
 from env import legal_action_mask, move_board
 from settings import Config
@@ -47,7 +48,8 @@ class NTupleTests(unittest.TestCase):
         board = rng.choice([0, 2, 4, 8, 16, 32], size=(4, 4))
         mirrored = np.zeros((4, 4), dtype=np.int64)
         mirrored[0, 0] = mirrored[0, 3] = 2  # equal to its own left-right reflection
-        for shapes in (PATTERNS["2x4_2x6"], PATTERNS["4x6"], PATTERNS["8x6"], PATTERNS["12x6"]):
+        for shapes in (PATTERNS["2x4_2x6"], PATTERNS["4x6"], PATTERNS["8x6"], PATTERNS["12x6"],
+                       PATTERNS["8x6r"], PATTERNS["12x6r"]):
             network = NTupleNetwork(shapes, symmetric=True, values=8)  # small tables for the test
             network.lut[:] = rng.normal(size=network.lut.shape)
             # Every rotation/reflection of a board has the same value.
@@ -59,6 +61,10 @@ class NTupleTests(unittest.TestCase):
             before = network.value(mirrored)
             network.update(mirrored, 0.5)
             self.assertAlmostEqual(network.value(mirrored) - before, 0.5 * (counts ** 2).sum())
+        # Each redundant small tuple lies inside some 6-tuple placement of both networks.
+        for big in (PATTERNS["8x6"], PATTERNS["12x6"]):
+            for small in REDUNDANT:
+                self.assertTrue(any(set(t[small]) <= set(s) for t in SYMMETRIES for s in big))
 
     def test_td_targets_terminal_and_truncation(self):
         s1 = np.zeros((4, 4), dtype=np.int64)
