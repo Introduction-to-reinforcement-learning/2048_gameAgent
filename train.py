@@ -74,7 +74,9 @@ def train(config):
                     print(f"Episode {episode_index} | step {step}/{config.total_steps} | "
                           f"score {info['score']} | max tile {info['max_tile']}", flush=True)
                 if step < config.total_steps:
-                    state, info = env.reset()
+                    # An agent with next_start() may continue from a board it chose (restart); others start a new game.
+                    start = agent.next_start() if hasattr(agent, "next_start") else None
+                    state, info = env.reset(board=start) if start is not None else env.reset()
                 episode_index += 1
                 episode_reward, episode_steps = 0.0, 0
             if step % config.checkpoint_every == 0 and step != config.total_steps:
