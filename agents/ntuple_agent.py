@@ -119,6 +119,9 @@ class NTupleAgent(BaseAgent):
             return {}
         # A truncated tail has no target yet, so its last afterstate is left unchanged.
         self.previous = None
+        return self.episode_metrics()
+
+    def episode_metrics(self):
         errors, self.errors = np.array(self.errors), []
         return {"loss": float(np.mean(errors ** 2)) if len(errors) else 0.0,
                 "mean_abs_td": float(np.mean(np.abs(errors))) if len(errors) else 0.0,
@@ -222,12 +225,47 @@ class NTupleTCAgent(NTupleAgent):
         return self
 
 
+class NTupleBackwardTCAgent(NTupleTCAgent):
+    """Temporal coherence with backward updates (Matsuzaki, 2017, Algorithm 2).
+
+    The weights stay fixed during an episode. When it ends, its afterstates are updated from the last
+    to the first, so each target r + V(s'_next) uses the next value that was just updated and the end
+    of the game reaches the first move in one pass. The update count per step is the same as forward TD.
+    """
+    def __init__(self, config):
+        super().__init__(config)
+        self.episode = []  # (afterstate, reward of the move that made it) since the episode began
+
+    def learn(self):
+        t, self.pending = self.pending, None
+        if t is None:
+            return {}
+        self.episode.append((move_board(t.state, t.action)[0], t.reward))
+        if not (t.terminated or t.truncated):
+            return {}
+        episode, self.episode = self.episode, []
+        if t.terminated:
+            self.td_update(episode[-1][0], 0.0)
+        # As in forward TD, a truncated tail has no target yet and its last afterstate is left unchanged.
+        for (afterstate, _), (following, reward) in zip(episode[-2::-1], episode[:0:-1]):
+            self.td_update(afterstate, reward + self.config.gamma * self.network.value(following))
+        return self.episode_metrics()
+
+
 class NTuple8x6TCAgent(NTupleTCAgent, NTuple8x6Agent):
     """8x6-tuple network trained with temporal coherence."""
 
 
 class NTuple12x6TCAgent(NTupleTCAgent, NTuple12x6Agent):
     """12x6-tuple network trained with temporal coherence."""
+
+
+class NTuple8x6BTCAgent(NTupleBackwardTCAgent, NTuple8x6Agent):
+    """8x6-tuple network trained with backward temporal coherence."""
+
+
+class NTuple12x6BTCAgent(NTupleBackwardTCAgent, NTuple12x6Agent):
+    """12x6-tuple network trained with backward temporal coherence."""
 
 
 # Optimistic initialization (Guei et al., 2021): every afterstate starts at V_init, so states the

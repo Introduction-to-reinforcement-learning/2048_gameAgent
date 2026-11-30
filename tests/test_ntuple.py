@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from agents.base_agent import Transition
-from agents.ntuple_agent import PATTERNS, NTupleAgent, NTupleNetwork, NTupleTCAgent
+from agents.ntuple_agent import PATTERNS, NTupleAgent, NTupleBackwardTCAgent, NTupleNetwork, NTupleTCAgent
 from agents.registry import create_agent, load_agent
 from env import legal_action_mask, move_board
 from settings import Config
@@ -119,6 +119,33 @@ class NTupleTests(unittest.TestCase):
             before = restored.network.value(board)
             restored.td_update(board, before + 10.0)
             self.assertAlmostEqual(restored.network.value(board) - before, 17 * alpha * 10 / 3)
+
+    def test_backward_updates(self):
+        # Rows (2, 2), (4, 4), (8, 8) merged left: rewards 4, 8, 16.
+        boards = []
+        for tile in (2, 4, 8):
+            board = np.zeros((4, 4), dtype=np.int64)
+            board[0, :2] = tile
+            boards.append(board)
+        afters = [move_board(b, 1)[0] for b in boards]
+        rewards = [move_board(b, 1)[1] for b in boards]
+        # alpha * 17 features = 1 and fresh TC rates of 1: each update sets V(afterstate) to its target.
+        agent = NTupleBackwardTCAgent(Config(algorithm="nt17x4_td0", network="ntuple", learning_rate=1 / 17, gamma=1.0))
+        for board in boards[:2]:
+            agent.observe(transition(board, 1))
+            self.assertEqual(agent.learn(), {})
+        self.assertEqual(agent.updates, 0)  # weights stay fixed during the episode
+        agent.observe(transition(boards[2], 1, terminated=True))
+        self.assertEqual(agent.learn()["updates"], 3)
+        # The last reward reaches the first afterstate in one pass (forward TD(0) would give only 8).
+        self.assertAlmostEqual(agent.network.value(afters[0]), rewards[1] + rewards[2])
+
+        # Truncation: the last afterstate has no target, so a two-move tail makes one update.
+        agent.observe(transition(boards[0], 1))
+        agent.learn()
+        agent.observe(transition(boards[1], 1, truncated=True))
+        self.assertEqual(agent.learn()["updates"], 4)
+        self.assertEqual(agent.episode, [])
 
     def test_optimistic_initialization(self):
         class Optimistic(NTupleAgent):

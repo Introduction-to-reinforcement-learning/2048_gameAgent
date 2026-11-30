@@ -1,8 +1,9 @@
 from agents.base_agent import read_checkpoint
 from agents.dqn_agent import DQNAgent
-from agents.ntuple_agent import (NTuple2x4x6Agent, NTuple4x6Agent, NTuple8x6Agent, NTuple8x6OTCAgent,
-                                 NTuple8x6OTDAgent, NTuple8x6TCAgent, NTuple12x6Agent, NTuple12x6OTCAgent,
-                                 NTuple12x6OTDAgent, NTuple12x6TCAgent, NTupleAgent)
+from agents.ntuple_agent import (NTuple2x4x6Agent, NTuple4x6Agent, NTuple8x6Agent, NTuple8x6BTCAgent,
+                                 NTuple8x6OTCAgent, NTuple8x6OTDAgent, NTuple8x6TCAgent, NTuple12x6Agent,
+                                 NTuple12x6BTCAgent, NTuple12x6OTCAgent, NTuple12x6OTDAgent, NTuple12x6TCAgent,
+                                 NTupleAgent)
 from agents.reinforce_agent import ReinforceAgent
 from agents.student_agent import StudentAgent
 from settings import Config
@@ -12,6 +13,7 @@ AGENTS = {"dqn": DQNAgent, "reinforce": ReinforceAgent, "student": StudentAgent,
           "nt17x4_td0": NTupleAgent, "nt2x4_2x6s_td0": NTuple2x4x6Agent, "nt4x6s_td0": NTuple4x6Agent,
           "nt8x6s_td0": NTuple8x6Agent, "nt12x6s_td0": NTuple12x6Agent,
           "nt8x6s_tc": NTuple8x6TCAgent, "nt12x6s_tc": NTuple12x6TCAgent,
+          "nt8x6s_btc": NTuple8x6BTCAgent, "nt12x6s_btc": NTuple12x6BTCAgent,
           "nt8x6s_otd80k": NTuple8x6OTDAgent, "nt12x6s_otd80k": NTuple12x6OTDAgent,
           "nt8x6s_otc80k": NTuple8x6OTCAgent, "nt12x6s_otc80k": NTuple12x6OTCAgent}
 
