@@ -78,15 +78,41 @@ def afterstates(exponents):
     return boards.reshape(4, 16), gain[lines].sum(axis=1)
 
 
+def stage_index(exponents):
+    """Numbers of 2048, 4096, 8192 and 16384 tiles, each capped at 3, as one base-4 number (Yeh et al., 2017)."""
+    counts = (exponents[:, :, None] == np.arange(11, 15)).sum(axis=1)
+    return np.minimum(counts, 3) @ 4 ** np.arange(4)
+
+
+@lru_cache(maxsize=None)
+def pair_table():
+    """Mergeable pairs (equal non-empty neighbors) in every line of 4 exponents."""
+    cells = (np.arange(16 ** 4)[:, None] >> np.array([12, 8, 4, 0])) & 15
+    return ((cells[:, 1:] == cells[:, :-1]) & (cells[:, 1:] > 0)).sum(axis=1)
+
+
+def mobility_index(exponents):
+    """Empty cells and mergeable pairs (equal tiles side by side), each capped at 15, as empty * 16 + pairs."""
+    e = exponents.reshape(-1, 4, 4)
+    pairs = (pair_table()[e @ LINE_CODE] + pair_table()[e.transpose(0, 2, 1) @ LINE_CODE]).sum(axis=1)
+    return np.minimum((e == 0).sum(axis=(1, 2)), 15) * 16 + np.minimum(pairs, 15)
+
+
+# Global tables: (index function of exponent boards, table size). A board reads one weight of each, once,
+# since rotations and reflections do not change these counts.
+TABLES = {"stage": (stage_index, 4 ** 4), "mobility": (mobility_index, 16 * 16)}
+
+
 class NTupleNetwork:
     """Sum of lookup-table weights, one table per shape. Exponents run from 0 (empty) to values-1.
 
     With symmetric=True each shape is read at its 8 rotations/reflections, all sharing the shape's table.
+    Global tables (values of TABLES) add one weight per board each, after the shape tables.
     """
-    def __init__(self, shapes, symmetric=False, values=16, dtype=np.float64):
+    def __init__(self, shapes, symmetric=False, values=16, dtype=np.float64, tables=()):
         self.values = values
         width = max(len(s) for s in shapes)
-        sizes = [values ** len(s) for s in shapes]
+        sizes = [values ** len(s) for s in shapes] + [size for _, size in tables]
         starts = np.cumsum([0] + sizes[:-1])
         transforms = SYMMETRIES if symmetric else SYMMETRIES[:1]
         # Shorter shapes are padded at the front with cell 16, whose exponent is always 0.
@@ -94,6 +120,8 @@ class NTupleNetwork:
                                for t in transforms for s in shapes])
         self.offsets = np.array([starts[i] for _ in transforms for i in range(len(shapes))])
         self.place = values ** np.arange(width - 1, -1, -1)
+        self.tables = [(starts[len(shapes) + i], index) for i, (index, _) in enumerate(tables)]
+        self.features = len(self.cells) + len(self.tables)  # weights read per board
         self.lut = np.zeros(sum(sizes), dtype=dtype)
 
     def exponents(self, board):
@@ -112,7 +140,10 @@ class NTupleNetwork:
         padded[:, :16] = exponents
         if padded.max() >= self.values:
             raise ValueError(f"Tile exceeds the n-tuple range (2^{self.values - 1})")
-        return self.offsets + padded[:, self.cells] @ self.place
+        index = self.offsets + padded[:, self.cells] @ self.place
+        if self.tables:
+            index = np.column_stack([index] + [start + table(exponents) for start, table in self.tables])
+        return index
 
     def value(self, board):
         return float(self.lut[self.indices(board)].sum())
@@ -125,14 +156,16 @@ class NTupleNetwork:
 class NTupleAgent(BaseAgent):
     """17x4-tuple afterstate TD(0). Subclasses change the network shapes, the update rule or the initial value."""
     pattern, symmetric, dtype = "17x4", False, np.float64
+    tables = ()  # names of global tables (TABLES) added to the network
     initial_value = 0.0  # value of every afterstate before training; > 0 is optimistic initialization
 
     def __init__(self, config):
         self.config = config.validate()
-        self.network = NTupleNetwork(PATTERNS[self.pattern], self.symmetric, dtype=self.dtype)
+        self.network = NTupleNetwork(PATTERNS[self.pattern], self.symmetric, dtype=self.dtype,
+                                     tables=[TABLES[name] for name in self.tables])
         if self.initial_value:
             # Spread evenly over the weights one board reads (Guei et al., 2021, eq. 12).
-            self.network.lut[:] = self.initial_value / len(self.network.cells)
+            self.network.lut[:] = self.initial_value / self.network.features
         self.env_steps = 0
         self.updates = 0
         self.pending = None
@@ -354,6 +387,17 @@ class NTuple12x6RBTCAgent(NTuple12x6BTCAgent):
 class NTuple8x6RBTC64Agent(NTuple8x6RBTCAgent):
     """8x6r backward TC with float64 E and A (exact in long runs)."""
     coherence_dtype = np.float64
+
+
+class NTuple8x6RStageBTCAgent(NTuple8x6RBTCAgent):
+    """8x6r backward TC plus a stage table (big-tile counts, 113 features). The small tuples are shared by
+    all stages; this weight can take the level difference between stages off them."""
+    tables = ("stage",)
+
+
+class NTuple8x6RMobilityBTCAgent(NTuple8x6RBTCAgent):
+    """8x6r backward TC plus a table of empty cells x mergeable pairs (113 features)."""
+    tables = ("mobility",)
 
 
 class NTuple12x6RBTC64Agent(NTuple12x6RBTCAgent):

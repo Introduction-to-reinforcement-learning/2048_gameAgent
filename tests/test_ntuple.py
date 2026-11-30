@@ -5,8 +5,8 @@ import unittest
 import numpy as np
 
 from agents.base_agent import Transition
-from agents.ntuple_agent import (PATTERNS, REDUNDANT, SYMMETRIES, NTupleAgent, NTupleBackwardTCAgent, NTupleNetwork,
-                                 NTupleTCAgent, afterstates)
+from agents.ntuple_agent import (PATTERNS, REDUNDANT, SYMMETRIES, TABLES, NTupleAgent, NTupleBackwardTCAgent,
+                                 NTupleNetwork, NTupleTCAgent, afterstates)
 from agents.registry import create_agent, load_agent
 from env import legal_action_mask, move_board
 from settings import Config
@@ -65,6 +65,29 @@ class NTupleTests(unittest.TestCase):
         for big in (PATTERNS["8x6"], PATTERNS["12x6"]):
             for small in REDUNDANT:
                 self.assertTrue(any(set(t[small]) <= set(s) for t in SYMMETRIES for s in big))
+
+    def test_global_tables(self):
+        network = NTupleNetwork([[0, 1, 2, 3]], tables=[TABLES["stage"], TABLES["mobility"]])
+        board = np.array([[2048, 2048, 4, 0], [16384, 4096, 4, 2], [0, 0, 8, 2], [0, 2, 0, 0]])
+        # Two 2048s, one 4096, one 16384: 2 + 4 * 1 + 64 * 1. Six empty cells and three pairs (2048-2048, 4-4, 2-2).
+        stage, mobility = 2 + 4 + 64, 6 * 16 + 3
+        np.testing.assert_array_equal(network.indices(board), [11 * 16**3 + 11 * 16**2 + 2 * 16, 16**4 + stage,
+                                                               16**4 + 256 + mobility])
+        for t in SYMMETRIES:  # one weight per board, the same at every rotation/reflection
+            np.testing.assert_array_equal(network.indices(board.ravel()[t])[1:],
+                                          [16**4 + stage, 16**4 + 256 + mobility])
+        # Counts are capped: sixteen 2048s give 3 in the stage index, and 24 pairs give 15.
+        np.testing.assert_array_equal(network.indices(np.full((4, 4), 2048))[1:], [16**4 + 3, 16**4 + 256 + 15])
+
+        # The tables learn like any other weight: fresh TC rates move each of the 17 + 2 weights by alpha * error.
+        class Tables(NTupleTCAgent):
+            tables = ("stage", "mobility")
+
+        agent = Tables(config())
+        self.assertEqual(agent.network.features, 19)
+        before = agent.network.value(board)
+        agent.td_update(board, before + 10.0)
+        self.assertAlmostEqual(agent.network.value(board) - before, 19 * agent.config.learning_rate * 10.0)
 
     def test_td_targets_terminal_and_truncation(self):
         s1 = np.zeros((4, 4), dtype=np.int64)
@@ -182,8 +205,9 @@ class NTupleTests(unittest.TestCase):
     def test_table_moves_match_env(self):
         network = NTupleNetwork(PATTERNS["17x4"])
         rng = np.random.default_rng(4)
-        for _ in range(300):
-            board = np.where(rng.random((4, 4)) < 0.3, 0, 2 ** rng.integers(1, 16, size=(4, 4)))
+        for k in range(300):
+            top = 4 if k % 2 else 16  # every other board holds only 2, 4 and 8: equal neighbors and chained merges
+            board = np.where(rng.random((4, 4)) < 0.3, 0, 2 ** rng.integers(1, top, size=(4, 4)))
             boards, gains = afterstates(network.exponents(board))
             for action in range(4):
                 after, score, _ = move_board(board, action)
