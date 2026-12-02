@@ -1,11 +1,16 @@
+from agents.afterstate_cnn_agent import AfterstateCNNAgent
 from agents.base_agent import read_checkpoint
 from agents.dqn_agent import DQNAgent
+from agents.ntuple_dqn_agent import NTupleDQNAgent
 from agents.reinforce_agent import ReinforceAgent
 from agents.student_agent import StudentAgent
+from agents.td_agent import TDAfterstateAgent
 from settings import Config
 
 # STUDENT EDIT E4: Edit StudentAgent directly or register a new class here.
-AGENTS = {"dqn": DQNAgent, "reinforce": ReinforceAgent, "student": StudentAgent}
+AGENTS = {"dqn": DQNAgent, "reinforce": ReinforceAgent, "student": StudentAgent,
+          "td_afterstate": TDAfterstateAgent, "afterstate_cnn": AfterstateCNNAgent,
+          "ntuple_dqn": NTupleDQNAgent}
 
 
 def create_agent(config):

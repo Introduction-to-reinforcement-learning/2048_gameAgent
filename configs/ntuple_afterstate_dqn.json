@@ -1,0 +1,23 @@
+{
+  "algorithm": "ntuple_dqn",
+  "ntuple_pattern": "17x4",
+  "ntuple_value": "afterstate",
+  "ntuple_replay": true,
+  "ntuple_target": true,
+  "learning_rate": 0.02,
+  "batch_size": 32,
+  "replay_capacity": 200000,
+  "learning_starts": 2000,
+  "train_every": 4,
+  "target_update_every": 1000,
+  "reward": "score",
+  "reward_scale": 1.0,
+  "gamma": 1.0,
+  "epsilon_start": 0.0,
+  "epsilon_end": 0.0,
+  "epsilon_decay_steps": 100000,
+  "total_steps": 300000,
+  "checkpoint_every": 50000,
+  "torch_threads": 1,
+  "output_dir": "outputs/ntuple_afterstate_dqn"
+}
