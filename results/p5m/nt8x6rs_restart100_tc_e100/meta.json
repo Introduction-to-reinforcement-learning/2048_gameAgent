@@ -1,0 +1,20 @@
+{
+  "config": "nt8x6rs_restart100_tc_e100",
+  "protocol": "p5m",
+  "steps": 5000000,
+  "every": 500000,
+  "seed": 42,
+  "eval_episodes": 100,
+  "eval_seed": 2026,
+  "eval_max_steps": 20000,
+  "commit": "9ac40bf",
+  "dirty": false,
+  "python": "3.12.9",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "started": "2026-12-03 22:46:29",
+  "finished": "2026-12-03 23:01:02",
+  "steps_per_second": 5748,
+  "numpy": "2.5.4",
+  "torch": "2.14.1+cpu"
+}
