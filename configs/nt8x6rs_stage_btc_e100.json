@@ -1,0 +1,7 @@
+{
+  "algorithm": "nt8x6rs_stage_btc",
+  "network": "ntuple",
+  "learning_rate": 0.008849557522123894,
+  "gamma": 1.0,
+  "output_dir": "outputs/nt8x6rs_stage_btc_e100"
+}

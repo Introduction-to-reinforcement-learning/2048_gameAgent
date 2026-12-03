@@ -1,0 +1,7 @@
+{
+  "algorithm": "nt8x6s_otd80k",
+  "network": "ntuple",
+  "learning_rate": 0.0075,
+  "gamma": 1.0,
+  "output_dir": "outputs/nt8x6s_otd80k_e48"
+}

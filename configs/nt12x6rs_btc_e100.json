@@ -1,0 +1,7 @@
+{
+  "algorithm": "nt12x6rs_btc",
+  "network": "ntuple",
+  "learning_rate": 0.006944444444444444,
+  "gamma": 1.0,
+  "output_dir": "outputs/nt12x6rs_btc_e100"
+}
