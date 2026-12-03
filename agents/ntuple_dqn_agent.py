@@ -33,8 +33,8 @@ Evaluation: python evaluate.py --checkpoint outputs/ntuple_dqn/final.pt
 from pathlib import Path
 import numpy as np
 import torch
-from agents.afterstate_cnn_agent import (BASE, SYMMETRIES, batch_moves, candidate_rewards,
-                                         to_exponents)
+from agents.afterstate_cnn_agent import candidate_rewards
+from boardops import BASE, SYMMETRIES, batch_moves, to_exponents
 from agents.base_agent import ENVIRONMENT_ID, ActionResult, BaseAgent, read_checkpoint
 from settings import Config
 

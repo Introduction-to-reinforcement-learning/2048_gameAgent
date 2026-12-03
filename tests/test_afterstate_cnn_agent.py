@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 import torch
 
-from agents.afterstate_cnn_agent import (SYMMETRIES, batch_moves, to_exponents, to_values)
+from boardops import to_exponents, to_values
 from agents.base_agent import Transition
 from agents.registry import create_agent, load_agent
 from encoders import encode_state
@@ -36,25 +36,6 @@ def step(state, action, reward, next_state, terminated=False, truncated=False):
     return Transition(state, action, reward, next_state, terminated, truncated,
                       legal_action_mask(state),
                       np.zeros(4, dtype=bool) if terminated else legal_action_mask(next_state))
-
-
-class LookupMoveTests(unittest.TestCase):
-    def test_batched_moves_match_environment(self):
-        boards = random_boards(400)
-        afters, gains, merges, moved = batch_moves(to_exponents(boards))
-        for i, board in enumerate(boards):
-            for action in range(4):
-                expected, score, count = move_board(board, action)
-                np.testing.assert_array_equal(to_values(afters[i, action]), expected)
-                self.assertEqual(gains[i, action], score)
-                self.assertEqual(merges[i, action], count)
-            np.testing.assert_array_equal(moved[i], legal_action_mask(board))
-
-    def test_symmetries_are_the_eight_board_transforms(self):
-        board = np.arange(16).reshape(4, 4)
-        expected = {tuple(np.rot90(b, k).reshape(-1)) for b in (board, board.T) for k in range(4)}
-        got = {tuple(board.reshape(-1)[p]) for p in SYMMETRIES}
-        self.assertEqual(got, expected)
 
 
 class AfterstateCNNTests(unittest.TestCase):

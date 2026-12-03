@@ -12,7 +12,8 @@ import numpy as np
 import train
 from agents.base_agent import Transition
 from agents.ntuple_agent import (PATTERNS, REDUNDANT, SYMMETRIES, TABLES, NTupleAgent, NTupleBackwardTCAgent,
-                                 NTupleNetwork, NTupleRestartMixin, NTupleTCAgent, afterstates)
+                                 NTupleNetwork, NTupleRestartMixin, NTupleTCAgent)
+from boardops import afterstates
 from agents.registry import create_agent, load_agent
 from env import legal_action_mask, move_board
 from settings import Config

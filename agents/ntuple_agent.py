@@ -11,6 +11,7 @@ import warnings
 import numpy as np
 import torch
 from agents.base_agent import ENVIRONMENT_ID, ActionResult, BaseAgent, read_checkpoint
+from boardops import SYMMETRIES, afterstates
 from env import move_board
 
 # Cells are numbered row-major from 0 to 15.
@@ -39,43 +40,7 @@ PATTERNS = {
 REDUNDANT = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 4, 5], [1, 2, 5, 6], [0, 1, 2], [4, 5, 6]]
 PATTERNS["8x6r"] = PATTERNS["8x6"] + REDUNDANT
 PATTERNS["12x6r"] = PATTERNS["12x6"] + REDUNDANT
-# The 8 rotations/reflections as cell maps: the transformed board is board.ravel()[t].
-GRID = np.arange(16).reshape(4, 4)
-SYMMETRIES = [m.ravel() for k in range(4) for m in (np.rot90(GRID, k), np.rot90(GRID, k).T)]
-LINE_CODE = 16 ** np.arange(3, -1, -1)  # a line of 4 exponents as one base-16 number, first cell highest
-
-
-@lru_cache(maxsize=None)
-def slide_table():
-    """Every line of 4 exponents slid toward its first cell, and the score of its merges, as in env.move_board."""
-    moved = np.zeros((16 ** 4, 4), dtype=np.int64)
-    gain = np.zeros(16 ** 4, dtype=np.int64)
-    for code in range(16 ** 4):
-        tiles = [e for e in (code >> 12, (code >> 8) & 15, (code >> 4) & 15, code & 15) if e]
-        out, i = [], 0
-        while i < len(tiles):
-            if i + 1 < len(tiles) and tiles[i] == tiles[i + 1]:
-                out.append(tiles[i] + 1)
-                gain[code] += 2 ** (tiles[i] + 1)
-                i += 2
-            else:
-                out.append(tiles[i])
-                i += 1
-        moved[code, :len(out)] = out
-    return moved, gain
-
-
-def afterstates(exponents):
-    """Exponent boards (4, 16) after each move in env action order (up, left, right, down), and the score gains.
-
-    Each move slides the lines of a transposed or mirrored view toward their first cell, then undoes the view.
-    """
-    e = exponents.reshape(4, 4)
-    lines = np.stack([e.T, e, e[:, ::-1], e[::-1].T]) @ LINE_CODE  # (move, line)
-    moved, gain = slide_table()
-    m = moved[lines]
-    boards = np.stack([m[0].T, m[1], m[2][:, ::-1], m[3].T[::-1]])
-    return boards.reshape(4, 16), gain[lines].sum(axis=1)
+LINE_CODE = 16 ** np.arange(3, -1, -1)  # a line of 4 exponents as one base-16 number (pair table)
 
 
 def stage_index(exponents):

@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from agents import ntuple_dqn_agent
-from agents.afterstate_cnn_agent import BASE, SYMMETRIES, to_exponents, to_values
+from boardops import BASE, SYMMETRIES, to_exponents, to_values
 from agents.base_agent import Transition
 from agents.registry import create_agent, load_agent
 from env import Game2048, legal_action_mask, move_board

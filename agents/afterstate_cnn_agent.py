@@ -4,7 +4,7 @@ Extends the one-step agent in td_agent.py in four ways:
 
 1. n-step afterstate TD target (config.n_step, lecture 6: n-step TD)
 2. 8-fold board symmetry augmentation of training inputs (config.symmetry_augment)
-3. Fast batched moves through a row lookup table, plus a NumPy ring-buffer replay
+3. Fast batched moves (boardops.batch_moves), plus a NumPy ring-buffer replay
 4. Optional expectimax search at evaluation time (config.search_depth, or
    evaluate_afterstate.py --search-depth); training always uses 1-ply action selection
 
@@ -40,95 +40,7 @@ from torch.nn import functional as F
 from agents.base_agent import ActionResult, TorchAgent
 from models import build_model
 from rewards import compute_reward
-
-# Tile exponents 0..17. 2^17 = 131072 is the largest tile that can exist on a 4x4 board.
-BASE = 18
-_ROW_TABLES = None
-
-
-def _slide_row_left(row):
-    """Same rule as env.move_board for one row of exponents: each tile merges at most once."""
-    values = [e for e in row if e]
-    merged, score, merges, i = [], 0, 0, 0
-    while i < len(values):
-        if i + 1 < len(values) and values[i] == values[i + 1]:
-            exponent = values[i] + 1
-            merged.append(exponent)
-            score += 1 << exponent
-            merges += 1
-            i += 2
-        else:
-            merged.append(values[i])
-            i += 1
-    return merged + [0] * (4 - len(merged)), score, merges
-
-
-def row_tables():
-    """Lookup tables indexed by a row of four exponents: (result row, score gain, merge count)."""
-    global _ROW_TABLES
-    if _ROW_TABLES is None:
-        n = BASE ** 4
-        rows = np.zeros((n, 4), dtype=np.uint8)
-        scores = np.zeros(n, dtype=np.int64)
-        merges = np.zeros(n, dtype=np.int64)
-        index = 0
-        for a in range(BASE):
-            for b in range(BASE):
-                for c in range(BASE):
-                    for d in range(BASE):
-                        result, score, count = _slide_row_left((a, b, c, d))
-                        # Two 2^17 tiles cannot coexist, so exponent 18 never occurs in play.
-                        rows[index] = [min(e, BASE - 1) for e in result]
-                        scores[index] = score
-                        merges[index] = count
-                        index += 1
-        _ROW_TABLES = (rows, scores, merges)
-    return _ROW_TABLES
-
-
-def to_exponents(boards):
-    """Tile values (..., 4, 4) -> uint8 exponents with 0 for empty cells."""
-    boards = np.asarray(boards, dtype=np.int64)
-    exps = np.zeros(boards.shape, dtype=np.uint8)
-    positive = boards > 0
-    exps[positive] = np.log2(boards[positive]).astype(np.uint8)
-    if exps.size and exps.max() >= BASE:
-        raise ValueError(f"Tiles above 2^{BASE - 1} are not supported")
-    return exps
-
-
-def to_values(exps):
-    exps = np.asarray(exps, dtype=np.int64)
-    return np.where(exps > 0, np.left_shift(1, exps), 0).astype(np.int64)
-
-
-def batch_moves(exps):
-    """Apply all four moves to boards of exponents.
-
-    exps: (N, 4, 4) uint8. Returns afterstates (N, 4, 4, 4) indexed [board, action],
-    score gains (N, 4), merge counts (N, 4), and moved/legal flags (N, 4).
-    Action IDs match env.py: 0 up, 1 left, 2 right, 3 down.
-    """
-    rows, scores, merges = row_tables()
-    exps = np.asarray(exps, dtype=np.uint8)
-    weights = np.array([BASE ** 3, BASE ** 2, BASE, 1], dtype=np.int64)
-
-    def slide_left(lines):  # (N, 4, 4): slide each line toward index 0
-        index = lines.astype(np.int64) @ weights
-        return rows[index], scores[index].sum(axis=1), merges[index].sum(axis=1)
-
-    columns = exps.transpose(0, 2, 1)
-    up, s_up, m_up = slide_left(columns)
-    left, s_left, m_left = slide_left(exps)
-    right, s_right, m_right = slide_left(exps[:, :, ::-1])
-    down, s_down, m_down = slide_left(columns[:, :, ::-1])
-    afters = np.stack([up.transpose(0, 2, 1), left, right[:, :, ::-1],
-                       down[:, :, ::-1].transpose(0, 2, 1)], axis=1)
-    gains = np.stack([s_up, s_left, s_right, s_down], axis=1)
-    counts = np.stack([m_up, m_left, m_right, m_down], axis=1)
-    moved = (afters != exps[:, None]).reshape(len(exps), 4, -1).any(axis=2)
-    return np.ascontiguousarray(afters), gains, counts, moved
-
+from boardops import SYMMETRIES, batch_moves, line_table, to_exponents, to_values
 
 def candidate_rewards(config, exps, gains, merges, afters):
     """Training reward of every candidate move, shape (N, 4), via rewards.compute_reward."""
@@ -143,14 +55,6 @@ def candidate_rewards(config, exps, gains, merges, afters):
     return out
 
 
-def _symmetry_permutations():
-    """Index permutations of the 16 cells for the 8 rotations/reflections of the board."""
-    grid = np.arange(16).reshape(4, 4)
-    perms = [np.rot90(grid, k) for k in range(4)] + [np.rot90(grid.T, k) for k in range(4)]
-    return np.stack([p.reshape(16) for p in perms])
-
-
-SYMMETRIES = _symmetry_permutations()
 
 
 class AfterstateCNNAgent(TorchAgent):
@@ -163,7 +67,7 @@ class AfterstateCNNAgent(TorchAgent):
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=config.learning_rate)
         self.search_depth = config.search_depth
         self.replay_rng = np.random.default_rng(config.seed + 2)
-        row_tables()
+        line_table()
         capacity = config.replay_capacity
         self.buffer = {
             "after": np.zeros((capacity, 16), dtype=np.uint8),
