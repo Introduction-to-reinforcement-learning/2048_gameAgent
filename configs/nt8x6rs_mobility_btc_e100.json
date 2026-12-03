@@ -1,7 +1,12 @@
 {
-  "algorithm": "nt8x6rs_mobility_btc",
-  "network": "ntuple",
-  "learning_rate": 0.008849557522123894,
-  "gamma": 1.0,
-  "output_dir": "outputs/nt8x6rs_mobility_btc_e100"
+  "algorithm": "ntuple",
+  "ntuple_pattern": "8x6",
+  "ntuple_symmetric": true,
+  "ntuple_redundant": true,
+  "ntuple_tables": [
+    "mobility"
+  ],
+  "ntuple_learner": "btc",
+  "learning_rate": 1.0,
+  "gamma": 1.0
 }

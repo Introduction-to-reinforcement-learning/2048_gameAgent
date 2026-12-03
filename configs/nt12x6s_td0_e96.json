@@ -1,7 +1,7 @@
 {
-  "algorithm": "nt12x6s_td0",
-  "network": "ntuple",
-  "learning_rate": 0.01,
-  "gamma": 1.0,
-  "output_dir": "outputs/nt12x6s_td0_e96"
+  "algorithm": "ntuple",
+  "ntuple_pattern": "12x6",
+  "ntuple_symmetric": true,
+  "learning_rate": 0.96,
+  "gamma": 1.0
 }

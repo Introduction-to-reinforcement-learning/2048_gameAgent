@@ -1,12 +1,13 @@
-"""Afterstate value learning with a convolutional value network (algorithm='afterstate_cnn').
+"""Afterstate value learning with a neural value network (algorithm='afterstate').
 
-Extends the one-step agent in td_agent.py in four ways:
+V(afterstate) is learned with any registered network (config.network: cnn, mlp, deep_cnn) and the DQN
+machinery of the template (replay, target network, epsilon, Huber loss), plus:
 
-1. n-step afterstate TD target (config.n_step, lecture 6: n-step TD)
+1. n-step afterstate TD target (config.n_step; n_step=1 is one-step afterstate TD(0))
 2. 8-fold board symmetry augmentation of training inputs (config.symmetry_augment)
 3. Fast batched moves (boardops.batch_moves), plus a NumPy ring-buffer replay
-4. Optional expectimax search at evaluation time (config.search_depth, or
-   evaluate_afterstate.py --search-depth); training always uses 1-ply action selection
+4. Optional depth-1 expectimax at evaluation time (agent.search_depth = 1; not a config setting, since search is
+   a way to evaluate a trained model, not part of the model); training always uses 1-ply action selection
 
 One 2048 step:  state --(move a, deterministic, reward r)--> afterstate --(random tile)--> next state
 
@@ -18,19 +19,18 @@ n-step target for the afterstate s'_t (rewards r_{t+k} are those of the moves ac
         + gamma^(n-1) * max_{legal a} [ r(s_{t+n}, a) + gamma * V_target(afterstate(s_{t+n}, a)) ]
     The bootstrap term is 0 when s_{t+n} is a natural terminal state. When the episode ends
     earlier, the sum stops at the last move. Budget truncation is not terminal: it bootstraps.
-    With n = 1 this is exactly the target used by td_agent.py.
+    With n = 1 this is one-step afterstate TD(0).
 
 Caveat: with epsilon > 0, n > 1 uses exploratory moves inside the n-step sum without
 importance-sampling correction (slightly biased toward the behaviour policy). Keep epsilon small.
 
 Rewards for candidate moves follow rewards.compute_reward(state, afterstate, info, config) with
-info = {'score_delta', 'merges'}, the same convention as td_agent.py. For reward='score' this is
+info = {'score_delta', 'merges'}. For reward='score' this is
 identical to the trainer's reward; for 'merge_bonus' the max-tile bonus is measured before the
 new tile spawns.
 
-Training:   python train.py --config configs/afterstate_cnn.json
-Evaluation: python evaluate.py --checkpoint outputs/afterstate_cnn/final.pt
-            python evaluate_afterstate.py --checkpoint outputs/afterstate_cnn/final.pt --search-depth 1
+Training:   python train.py --config configs/as_dcnn4_n3_augr.json
+Evaluation: python evaluate.py --checkpoint outputs/as_dcnn4_n3_augr/final.pt
 """
 from collections import deque
 from copy import deepcopy
@@ -57,7 +57,7 @@ def candidate_rewards(config, exps, gains, merges, afters):
 
 
 
-class AfterstateCNNAgent(TorchAgent):
+class AfterstateAgent(TorchAgent):
     def __init__(self, config):
         super().__init__(config)
         # Value network V(afterstate): any registered network with a single output.
@@ -65,7 +65,7 @@ class AfterstateCNNAgent(TorchAgent):
         self.target_model = deepcopy(self.model).eval()
         self.target_model.requires_grad_(False)
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=config.learning_rate)
-        self.search_depth = config.search_depth
+        self.search_depth = 0  # 1: depth-1 expectimax when not training (set on a loaded agent)
         self.replay_rng = np.random.default_rng(config.seed + 2)
         line_table()
         capacity = config.replay_capacity

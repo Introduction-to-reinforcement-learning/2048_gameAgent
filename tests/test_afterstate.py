@@ -17,7 +17,7 @@ torch.set_num_threads(1)
 
 
 def ac_config(**overrides):
-    values = dict(algorithm="afterstate_cnn", network="mlp", encoding="one_hot", channels=18,
+    values = dict(algorithm="afterstate", network="mlp", encoding="one_hot", channels=18,
                   hidden_units=16, batch_size=4, replay_capacity=64, learning_starts=0,
                   train_every=1, target_update_every=2, reward_scale=0.01, gamma=0.9,
                   epsilon_start=0.0, epsilon_end=0.0)
@@ -38,13 +38,13 @@ def step(state, action, reward, next_state, terminated=False, truncated=False):
                       np.zeros(4, dtype=bool) if terminated else legal_action_mask(next_state))
 
 
-class AfterstateCNNTests(unittest.TestCase):
+class AfterstateTests(unittest.TestCase):
     def test_value_network_and_encoding(self):
         for network, encoding in [("mlp", "one_hot"), ("cnn", "one_hot"),
                                   ("deep_cnn", "one_hot"), ("mlp", "log2")]:
             with self.subTest(network=network, encoding=encoding):
-                agent = create_agent(ac_config(network=network, encoding=encoding,
-                                               conv_depth=4, conv_layers=2))
+                deep = {"conv_layers": 2} if network == "deep_cnn" else {}  # validated: only deep_cnn uses it
+                agent = create_agent(ac_config(network=network, encoding=encoding, conv_depth=4, **deep))
                 boards = random_boards(5, seed=1)
                 boards[0, 0, 0] = 2 ** 17
                 expected = np.stack([encode_state(b, encoding, 18) for b in boards])
@@ -130,30 +130,31 @@ class AfterstateCNNTests(unittest.TestCase):
         self.assertTrue(b["boot_terminal"][4])
         self.assertEqual(len(agent.pending), 0)
 
-    def test_truncation_bootstraps_and_n1_matches_td_agent_target(self):
-        config = ac_config(n_step=1)
-        agent = create_agent(config)
-        td = create_agent(ac_config(algorithm="td_afterstate", network="mlp"))
-        td.model.load_state_dict(agent.model.state_dict())
-        td.target_model.load_state_dict(agent.target_model.state_dict())
+    def test_truncation_bootstraps_and_one_step_target(self):
+        # n_step = 1 is one-step afterstate TD: y = max_a [r(s', a) + gamma V_target(after(s', a))], 0 at a game end.
+        agent = create_agent(ac_config(n_step=1))
         game = Game2048(seed=4)
         state, info = game.reset()
+        nexts = []
         for i in range(6):
             action = int(np.flatnonzero(info["action_mask"])[0])
             next_state, reward, terminated, _, next_info = game.step(action)
-            transition = step(state, action, reward * 0.01, next_state, terminated, truncated=(i == 5))
-            agent.observe(transition)
-            td.observe(transition)
+            agent.observe(step(state, action, reward * 0.01, next_state, terminated, truncated=(i == 5)))
+            nexts.append((next_state, terminated))
             state, info = next_state, next_info
-        self.assertFalse(agent.buffer["boot_terminal"][5])
+        self.assertFalse(agent.buffer["boot_terminal"][5])  # truncation is not terminal
         targets = agent.compute_targets(np.arange(6))
-        samples = td.replay.data
-        expected = td.compute_td_target(
-            np.stack([s.next_afterstates for s in samples]),
-            np.stack([s.next_rewards for s in samples]),
-            np.stack([s.next_mask for s in samples]),
-            torch.tensor([s.terminated for s in samples]))
-        torch.testing.assert_close(targets, expected)
+        for i, (board, terminated) in enumerate(nexts):
+            expected = 0.0
+            if not terminated:
+                values = []
+                for a in np.flatnonzero(legal_action_mask(board)):
+                    after, score, _ = move_board(board, a)
+                    with torch.no_grad():
+                        v = agent.target_model(agent.encode_batch([after])).item()
+                    values.append(np.float32(score * 0.01) + agent.config.gamma * v)
+                expected = max(values)
+            self.assertAlmostEqual(float(targets[i]), expected, places=4)
 
     def test_training_save_load_evaluate_and_old_checkpoints(self):
         for augment in ("none", "random", "all"):
@@ -187,7 +188,7 @@ class AfterstateCNNTests(unittest.TestCase):
             dqn = create_agent(Config(network="mlp", hidden_units=8))
             dqn.save(path)
             payload = torch.load(path, weights_only=True)
-            for key in ("conv_layers", "n_step", "symmetry_augment", "search_depth"):
+            for key in ("conv_layers", "n_step", "symmetry_augment", "ntuple_pattern", "ntuple_tables"):
                 payload["config"].pop(key)
             torch.save(payload, path)
             self.assertEqual(load_agent(path).config.algorithm, "dqn")

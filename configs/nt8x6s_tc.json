@@ -1,7 +1,8 @@
 {
-  "algorithm": "nt8x6s_tc",
-  "network": "ntuple",
-  "learning_rate": 0.0025,
-  "gamma": 1.0,
-  "output_dir": "outputs/nt8x6s_tc"
+  "algorithm": "ntuple",
+  "ntuple_pattern": "8x6",
+  "ntuple_symmetric": true,
+  "ntuple_learner": "tc",
+  "learning_rate": 0.16,
+  "gamma": 1.0
 }

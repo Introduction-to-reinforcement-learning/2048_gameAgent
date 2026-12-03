@@ -1,7 +1,10 @@
 {
-  "algorithm": "nt8x6rs_restart100_btc",
-  "network": "ntuple",
-  "learning_rate": 0.008928571428571428,
-  "gamma": 1.0,
-  "output_dir": "outputs/nt8x6rs_restart100_btc_e100"
+  "algorithm": "ntuple",
+  "ntuple_pattern": "8x6",
+  "ntuple_symmetric": true,
+  "ntuple_redundant": true,
+  "ntuple_learner": "btc",
+  "ntuple_restart": 100,
+  "learning_rate": 1.0,
+  "gamma": 1.0
 }

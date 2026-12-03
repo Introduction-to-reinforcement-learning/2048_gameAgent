@@ -1,5 +1,5 @@
 {
-  "algorithm": "td_afterstate",
+  "algorithm": "afterstate",
   "network": "cnn",
   "encoding": "one_hot",
   "reward": "score",
@@ -14,8 +14,5 @@
   "epsilon_start": 0.1,
   "epsilon_end": 0.0,
   "epsilon_decay_steps": 100000,
-  "total_steps": 300000,
-  "checkpoint_every": 50000,
-  "torch_threads": 2,
-  "output_dir": "outputs/td_afterstate"
+  "torch_threads": 2
 }

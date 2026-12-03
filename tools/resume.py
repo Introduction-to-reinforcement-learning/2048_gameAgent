@@ -1,12 +1,12 @@
 """Continue training an n-tuple agent from a checkpoint, using the shared train.py loop unchanged.
+Not part of the experiment standard (EXPERIMENTS.md); for long runs that stopped or need more steps.
 
     python tools/resume.py --checkpoint outputs/<run>/final.pt --config <config.json>
 
 The agent is built from --config and loads the checkpoint's weights; a TC agent also picks up the
 tc_state.npz saved beside the checkpoint. train.py then runs config.total_steps more steps into a new
-output directory. The config may name another algorithm with the same table layout, for example to
+output directory. The config may choose other options with the same table layout, for example to
 continue a TD run with TC. Use a new seed so the continuation does not replay the first run's games.
-Usually called through ``tools/bench.py run --resume``.
 """
 import argparse
 import sys

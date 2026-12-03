@@ -1,7 +1,7 @@
 {
-  "algorithm": "nt4x6s_td0",
-  "network": "ntuple",
-  "learning_rate": 0.0025,
-  "gamma": 1.0,
-  "output_dir": "outputs/nt4x6s_td0"
+  "algorithm": "ntuple",
+  "ntuple_pattern": "4x6",
+  "ntuple_symmetric": true,
+  "learning_rate": 0.08,
+  "gamma": 1.0
 }
