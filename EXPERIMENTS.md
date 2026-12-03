@@ -23,7 +23,39 @@ python -m venv .venv
 | 평가 | 체크포인트마다 `evaluate.py` 기본값 (평가 시드 2026, 100판, 최대 20,000수) |
 | 표의 점수 | 5M 체크포인트의 평균 점수 |
 
-## 3. 실행
+## 3. 설정 파일 (실험군)
+
+- **설정 파일 하나 = 실험군 하나.** 파일 이름(`configs/<이름>.json`)이 모델의 이름입니다
+- **기본값과 다른 값만 적습니다.** 학습 길이·시드·출력 폴더는 적지 않습니다 (표준과 도구가 정함)
+- 알고리즘이 쓰지 않는 항목을 적거나, 함께 쓸 수 없는 조합을 적으면 읽을 때 오류가 납니다 (`settings.py`)
+
+```json
+// configs/nt12x6rs_restart100_btc_e100.json
+{"algorithm": "ntuple", "ntuple_pattern": "12x6", "ntuple_symmetric": true, "ntuple_redundant": true,
+ "ntuple_learner": "btc", "ntuple_restart": 100, "learning_rate": 1.0, "gamma": 1.0}
+```
+
+| 항목 | 기본값 | 뜻 | 조건 |
+|---|---|---|---|
+| `ntuple_pattern` | (필수) | `17x4`, `2x4_2x6`, `4x6`, `8x6`, `12x6` | |
+| `ntuple_symmetric` | false | 회전·반사 8가지로 가중치 공유 | |
+| `ntuple_redundant` | false | 6칸 tuple 안의 작은 tuple 추가 | 6칸 패턴 |
+| `ntuple_tables` | `[]` | 전역 표 `stage`(큰 타일 수), `mobility`(빈칸·쌍) | |
+| `ntuple_learner` | `td` | `td`, `tc`(가중치별 적응 학습률), `btc`(판이 끝난 뒤 역순 TC) | |
+| `ntuple_tc_float64` | false | TC 통계를 float64로 | tc·btc |
+| `ntuple_restart` | 0 (끔) | restart의 L | btc |
+| `ntuple_init_value` | 0 (끔) | 낙관적 초기값 | |
+| `ntuple_value` | `afterstate` | `afterstate`(V) 또는 `q`(Q(s,a)) | q는 td, 대칭·전역 표 불가 |
+| `ntuple_replay` | false | replay 미니배치 (`batch_size`, `replay_capacity`, `learning_starts`, `train_every`) | td |
+| `ntuple_target` | false | target 가중치 (`target_update_every`) | td |
+| `ntuple_explore` | false | ε-greedy 탐색 (`epsilon_start`, `epsilon_end`, `epsilon_decay_steps`) | |
+| `learning_rate` | (적음) | 실효 보폭. 가중치마다 `learning_rate / 한 판에서 읽는 가중치 수`만큼 움직임 | |
+| `gamma` | (적음) | n-tuple은 1.0 | |
+
+- 이름 규칙: `nt{패턴}{r}{s}[_{표}][_q][_rp][_tg][_ex][_restart{L}][_o{초기값/1000}k]_{td0|tc|btc}[64][_e{learning_rate×100}]`
+  - 예: `nt8x6rs_restart100_btc_e100`, `nt17x4_q_rp_tg_td0_e1`
+
+## 4. 실행
 
 ```bash
 git pull
@@ -35,7 +67,7 @@ git pull
 - 중간에 멈췄으면 `results/p5m/<설정 이름>/`을 지우고 다시 실행합니다
 - 시험 삼아 짧게 돌려 보기: `tools/exp.py run <설정 이름> --test` (2만 스텝, 결과는 `outputs/exp_test/`)
 
-## 4. 결과 올리기
+## 5. 결과 올리기
 
 ```bash
 git add results/p5m/<설정 이름>
@@ -52,7 +84,7 @@ git push
 | `train/train_episodes.csv`, `train_updates.csv`: 학습 판 기록 | `evaluation_config.json` (컴퓨터의 절대 경로 포함) |
 | `meta.json`: 커밋, 버전, CPU, 스텝/초, 시각 | 중간 체크포인트 (평가 뒤 자동 삭제) |
 
-## 5. 모아 보기
+## 6. 모아 보기
 
 ```bash
 .venv/Scripts/python.exe tools/exp.py table     # results/_summary/ 에 table.md, table.csv, curves.png
@@ -60,23 +92,22 @@ git push
 
 - 표와 그림은 각자 만들어 봅니다. 여러 명이 고치는 파일을 만들지 않으려고 git에 올리지 않습니다
 
-## 6. 규칙
+## 7. 규칙
 
-- **설정 파일 하나 = 실험군 하나.** 설정 파일 이름이 모델의 이름입니다
-  - 파일에는 기본값과 다른 값만 적습니다
-  - 학습 길이와 시드는 적지 않습니다 (표준이 정함)
 - 담당은 팀 안에서 나눕니다. 같은 설정을 두 사람이 돌리지 않게 합니다
 - 표를 채우는 동안 기존 설정의 동작을 바꾸는 코드 변경은 하지 않습니다
   - 새 기능은 꺼짐을 기본값으로 추가합니다
   - 동작을 꼭 바꿔야 하면 팀에 알리고 표준 이름(`p5m`)을 바꿉니다
+- 통합(커밋 `f77e5fa`) 이전의 n-tuple 체크포인트는 지금 코드로 읽히지 않습니다
 
-## 7. 해석할 때 주의
+## 8. 해석할 때 주의
 
 - 100판 평가 하나의 표준오차는 평균의 약 3~4%입니다
 - 학습 시드가 하나라 시드에 따른 차이(약 6~9%)가 점수에 섞여 있습니다
 - 그래서 **15% 미만의 차이는 판정을 보류**합니다. 다중 시드 평가는 지금은 하지 않습니다
+- 다른 CPU에서 돌린 결과는 float 연산 순서 차이로 비트 단위까지 같지 않을 수 있습니다 (`meta.json`의 CPU 기록). 크기는 시드 차이보다 작습니다
 
-## 8. 자원 (5M 한 개, 3~4개 동시 실행 기준)
+## 9. 자원 (5M 한 개, 3~4개 동시 실행 기준)
 
 | 망 | 학습 메모리 | 남는 파일 (`final.pt` + `tc_state.npz`) | 시간 |
 |---|---|---|---|
