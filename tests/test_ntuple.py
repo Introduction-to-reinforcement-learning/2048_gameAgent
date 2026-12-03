@@ -228,12 +228,12 @@ class LearningTests(unittest.TestCase):
             next_state, reward, terminated, truncated, next_info = env.step(action)
             agent.observe(Transition(state, action, reward, next_state, terminated, truncated,
                                      info["action_mask"], next_info["action_mask"]))
-            frozen = agent.target.copy()
+            frozen = agent.target_weights().copy()
             agent.learn()
             if agent.updates and agent.updates % 3 == 0:
-                np.testing.assert_array_equal(agent.target, agent.network.lut)
+                np.testing.assert_array_equal(agent.target_weights(), agent.network.lut)
             elif agent.updates:
-                np.testing.assert_array_equal(agent.target, frozen)
+                np.testing.assert_array_equal(agent.target_weights(), frozen)
             state, info = env.reset() if terminated else (next_state, next_info)
         self.assertGreaterEqual(agent.updates, 6)
 
@@ -450,8 +450,7 @@ class LearningTests(unittest.TestCase):
                     agent.save(path)
                     loaded = load_agent(path)
                 np.testing.assert_array_equal(loaded.network.lut, agent.network.lut)
-                if agent.target is not None:
-                    np.testing.assert_array_equal(loaded.target, agent.target)
+                self.assertIsNone(loaded.target)  # checkpoints keep the weights only; evaluation builds no copy
                 before = (loaded.network.lut.copy(), loaded.env_steps, loaded.updates)
                 self.assertTrue(evaluate_agent(loaded, episodes=1, progress=False)[0]["terminated"])
                 np.testing.assert_array_equal(loaded.network.lut, before[0])

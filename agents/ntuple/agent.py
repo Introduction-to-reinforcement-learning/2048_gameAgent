@@ -46,7 +46,7 @@ class NTupleAgent(BaseAgent):
         if c.ntuple_init_value:
             # Spread evenly over the weights one board reads (Guei et al., 2021, eq. 12).
             self.network.lut[:] = c.ntuple_init_value / self.network.features
-        self.target = self.network.lut.copy() if c.ntuple_target else None
+        self.target = None  # ntuple_target: synced copy of the weights, made when first needed (target_weights)
         if self.q_mode:  # (features, 4): where each feature reads action a; global tables keep the action
             maps = action_maps()[self.network.feature_transforms]
             maps = np.vstack([maps, np.tile(np.arange(4), (len(self.network.tables), 1))])
@@ -115,6 +115,14 @@ class NTupleAgent(BaseAgent):
         return np.stack([weights[index + self.action_offset[:, a]].sum(axis=1, dtype=np.float64) for a in range(4)],
                         axis=1)
 
+    def target_weights(self):
+        """The synced copy for ntuple_target, made from the weights when training first needs it. Before the first
+        update the weights are still the initial ones, so this equals a copy made in __init__; evaluation never
+        builds it, and checkpoints do not store it (training continued from a checkpoint starts from a new copy)."""
+        if self.target is None:
+            self.target = self.network.lut.copy()
+        return self.target
+
     def next_start(self):
         """Board to continue from after the episode that just ended (restart), or None for a new game."""
         board, self.start_board = self.start_board, None
@@ -154,10 +162,10 @@ class NTupleAgent(BaseAgent):
         """V(s'_prev) <- r + gamma V(s'): the reward of this move closes the previous afterstate."""
         index = self.afterstate_index(t)
         if self.previous is not None:
-            if self.target is None:
+            if not self.config.ntuple_target:
                 target = t.reward + self.config.gamma * float(self.network.lut[index].sum())
             else:  # bootstrap from the synced copy, at its own best move
-                target = self.best_next(t, self.target)
+                target = self.best_next(t, self.target_weights())
             self.update_weights(self.previous, target)
         self.previous = index
         if t.terminated:
@@ -177,7 +185,7 @@ class NTupleAgent(BaseAgent):
             state_index = self.network.indices(t.state)
         target = t.reward
         if not t.terminated:
-            weights = self.network.lut if self.target is None else self.target
+            weights = self.target_weights() if self.config.ntuple_target else self.network.lut
             q = self.q_values(weights, self.network.indices(t.next_state)[None])[0]
             target += self.config.gamma * float(q[np.flatnonzero(t.next_action_mask)].max())
         self.update_weights(state_index + self.action_offset[:, t.action], target)
@@ -263,7 +271,7 @@ class NTupleAgent(BaseAgent):
         if self.env_steps >= c.learning_starts and self.size >= c.batch_size and self.env_steps % c.train_every == 0:
             rows = self.rng.integers(0, self.size, c.batch_size)
             b = {name: values[rows] for name, values in self.buffer.items()}
-            weights = self.network.lut if self.target is None else self.target
+            weights = self.target_weights() if self.config.ntuple_target else self.network.lut
             if self.q_mode:
                 q = self.q_values(weights, self.network.indices_of(b["next_state"].astype(np.int64)))
                 best = np.where(b["next_mask"], q, -np.inf).max(axis=1)
@@ -299,8 +307,8 @@ class NTupleAgent(BaseAgent):
 
     def count_update(self):
         self.updates += 1
-        if self.target is not None and self.updates % self.config.target_update_every == 0:
-            self.target[:] = self.network.lut
+        if self.config.ntuple_target and self.updates % self.config.target_update_every == 0:
+            self.target_weights()[:] = self.network.lut
 
     def update_tc(self, index, target):
         """Temporal coherence: the step of each weight is scaled by |E| / A, the agreement of its past errors.
@@ -339,8 +347,6 @@ class NTupleAgent(BaseAgent):
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {"format_version": 1, "environment": ENVIRONMENT_ID, "config": self.config.to_dict(),
                    "lut": torch.from_numpy(self.network.lut), "env_steps": self.env_steps, "updates": self.updates}
-        if self.target is not None:
-            payload["target"] = torch.from_numpy(self.target)
         temporary = path.with_suffix(path.suffix + ".tmp")
         torch.save(payload, temporary)
         temporary.replace(path)
@@ -351,11 +357,9 @@ class NTupleAgent(BaseAgent):
             temporary.replace(path.with_name("tc_state.npz"))
 
     def load(self, path):
-        dtype, self.network.lut = self.network.lut.dtype, None  # free the empty table first (large networks)
+        dtype, self.network.lut, self.target = self.network.lut.dtype, None, None  # free the empty tables first
         payload = read_checkpoint(path)
         self.network.lut = payload["lut"].numpy().reshape(-1).astype(dtype, copy=False)
-        if self.target is not None:
-            self.target = payload.get("target", payload["lut"]).numpy().reshape(-1).astype(dtype)
         self.env_steps = payload["env_steps"]
         self.updates = payload["updates"]
         self.coherence, self.coherence_file = None, Path(path).with_name("tc_state.npz")
