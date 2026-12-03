@@ -2,11 +2,16 @@
 
 - network: ntuple_pattern, ntuple_symmetric, ntuple_redundant, ntuple_tables
 - value:   ntuple_value="afterstate" learns V(afterstate) and acts by argmax [score gain + gamma V(afterstate)]
-           (Szubert & Jaskowski, 2014); "q" learns Q(s, a) with one table set per action, as in Q-learning/DQN
+           (Szubert & Jaskowski, 2014); "q" learns Q(s, a) with one table set per action, as in Q-learning/DQN.
+           With ntuple_symmetric, a placement read on a rotated/reflected board also maps the action
+           (boardops.action_maps), so Q(T(s), T(a)) = Q(s, a); sharing a table without mapping the action
+           would force Q(s, left) = Q(mirror(s), left), which is wrong
 - learner: td    TD(0), online after every move
            tc    temporal coherence: each weight steps by its own rate |E| / A (Jaskowski, 2018, Algorithm 2)
            btc   TC applied backward over each finished game (Matsuzaki, 2017, Algorithm 2)
-- ntuple_restart (btc): replay late-game positions from the middle of the finished segment (Matsuzaki, 2017, Alg. 3)
+- ntuple_restart: start the next episode from the middle of the finished segment (Matsuzaki, 2017, Alg. 3).
+  With btc each segment is learned backward as in the paper; other learners learn online as usual and only the
+  start positions change (the first afterstate of a restarted segment is not linked to the one before it)
 - ntuple_replay, ntuple_target (td): minibatches from a replay buffer, bootstrap from a synced copy of the weights
 - ntuple_explore: epsilon-greedy moves while training (template epsilon schedule). Online td then learns from the
   move taken; with ntuple_target or ntuple_replay the target is the best move's value, as in DQN
@@ -22,7 +27,7 @@ import numpy as np
 import torch
 from agents.base_agent import ENVIRONMENT_ID, ActionResult, BaseAgent, read_checkpoint
 from agents.ntuple.network import PATTERNS, REDUNDANT, TABLES, NTupleNetwork
-from boardops import afterstates
+from boardops import action_maps, afterstates
 from env import move_board
 
 # Restarts per game, only a guard against endless chains (Algorithm 3 has no limit). A restarted segment
@@ -42,6 +47,10 @@ class NTupleAgent(BaseAgent):
             # Spread evenly over the weights one board reads (Guei et al., 2021, eq. 12).
             self.network.lut[:] = c.ntuple_init_value / self.network.features
         self.target = self.network.lut.copy() if c.ntuple_target else None
+        if self.q_mode:  # (features, 4): where each feature reads action a; global tables keep the action
+            maps = action_maps()[self.network.feature_transforms]
+            maps = np.vstack([maps, np.tile(np.arange(4), (len(self.network.tables), 1))])
+            self.action_offset = maps * self.network.stride
         self.rng = np.random.default_rng(c.seed + 1)
         self.env_steps = 0
         self.updates = 0
@@ -67,6 +76,8 @@ class NTupleAgent(BaseAgent):
             self.learn_step = self.learn_restart if c.ntuple_restart else self.learn_backward
         else:
             self.learn_step = self.learn_online_q if self.q_mode else self.learn_online
+        if c.ntuple_restart and c.ntuple_learner != "btc":
+            self.forward_learn, self.learn_step = self.learn_step, self.learn_forward_restart
 
     # ----- acting -----------------------------------------------------------------------------------
     def act(self, state, action_mask, training=False):
@@ -101,8 +112,8 @@ class NTupleAgent(BaseAgent):
 
     def q_values(self, weights, index):
         """(boards, features) state indices -> (boards, 4) Q-values."""
-        stride = self.network.stride
-        return np.stack([weights[index + a * stride].sum(axis=1, dtype=np.float64) for a in range(4)], axis=1)
+        return np.stack([weights[index + self.action_offset[:, a]].sum(axis=1, dtype=np.float64) for a in range(4)],
+                        axis=1)
 
     def next_start(self):
         """Board to continue from after the episode that just ended (restart), or None for a new game."""
@@ -169,7 +180,7 @@ class NTupleAgent(BaseAgent):
             weights = self.network.lut if self.target is None else self.target
             q = self.q_values(weights, self.network.indices(t.next_state)[None])[0]
             target += self.config.gamma * float(q[np.flatnonzero(t.next_action_mask)].max())
-        self.update_weights(state_index + t.action * self.network.stride, target)
+        self.update_weights(state_index + self.action_offset[:, t.action], target)
         return self.episode_metrics() if t.terminated or t.truncated else {}
 
     # ----- backward learning (btc) and restart ------------------------------------------------------
@@ -199,9 +210,22 @@ class NTupleAgent(BaseAgent):
         self.history.append((t.state, self.afterstate_index(t), t.reward))
         if not (t.terminated or t.truncated):
             return {}
-        start, depth, end = self.segment_start, self.depth, len(self.history)
+        start = self.segment_start
         self.backward_update([(index, reward) for _, index, reward in self.history[max(start - 1, 0):]],
                              t.terminated)
+        return {**self.episode_metrics(), **self.restart_segment(t)}
+
+    def learn_forward_restart(self, t):
+        """Restart for the other learners: they learn as usual; only the next start position is chosen here."""
+        self.history.append((t.state, None, None))
+        metrics = self.forward_learn(t)
+        if not (t.terminated or t.truncated):
+            return metrics
+        return {**metrics, **self.restart_segment(t)}
+
+    def restart_segment(self, t):
+        """After a segment ends: hand out the board in its middle while more than L moves followed it."""
+        start, depth, end = self.segment_start, self.depth, len(self.history)
         middle = (start + end) // 2
         if t.terminated and end - middle > self.config.ntuple_restart and depth < RESTART_CAP:
             self.start_board = self.history[middle][0].copy()
@@ -209,7 +233,7 @@ class NTupleAgent(BaseAgent):
             self.segment_start, self.depth = middle, depth + 1
         else:
             self.history, self.segment_start, self.depth, self.start_board = [], 0, 0, None
-        return {**self.episode_metrics(), "segment_depth": depth, "segment_start": start, "segment_moves": end - start}
+        return {"segment_depth": depth, "segment_start": start, "segment_moves": end - start}
 
     # ----- replay -----------------------------------------------------------------------------------
     def new_buffer(self, capacity):
@@ -244,7 +268,7 @@ class NTupleAgent(BaseAgent):
                 q = self.q_values(weights, self.network.indices_of(b["next_state"].astype(np.int64)))
                 best = np.where(b["next_mask"], q, -np.inf).max(axis=1)
                 targets = b["reward"] + c.gamma * np.where(b["terminal"], 0.0, best)
-                index = self.network.indices_of(b["state"].astype(np.int64)) + (b["action"] * self.network.stride)[:, None]
+                index = self.network.indices_of(b["state"].astype(np.int64)) + self.action_offset[:, b["action"]].T
             else:
                 n = len(b["terminal"])
                 after = self.network.indices_of(b["next_after"].reshape(-1, 16).astype(np.int64))

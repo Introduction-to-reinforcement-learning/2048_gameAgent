@@ -1,6 +1,8 @@
 """Standard runner for the n-tuple 5M experiment table (EXPERIMENTS.md).
 
     python tools/exp.py check                 # environment: Python and package versions, unit tests
+    python tools/exp.py status                # which arms of experiments/plan.csv have results
+    python tools/exp.py configs               # write missing configs from experiments/plan.csv, check the others
     python tools/exp.py run <config>          # configs/<config>.json with the fixed standard below
     python tools/exp.py run <config> --test   # 20k-step trial into outputs/exp_test/ (allows uncommitted code)
     python tools/exp.py table                 # results/p5m/*/curve.csv -> results/_summary/ (table and figure)
@@ -30,6 +32,12 @@ STANDARD = {"protocol": "p5m", "steps": 5_000_000, "every": 500_000, "seed": 42,
             "eval_episodes": 100, "eval_seed": 2026, "eval_max_steps": 20_000}
 TEST = {**STANDARD, "protocol": "test", "steps": 20_000, "every": 10_000}
 RESULTS = ROOT / "results"
+PLAN = ROOT / "experiments" / "plan.csv"
+# dqn arm: afterstate TD with experience replay and target weights (settings of the HyeongWoo branch, 2b81027)
+DQN = {"ntuple_replay": True, "ntuple_target": True, "batch_size": 32, "replay_capacity": 200000,
+       "learning_starts": 2000, "train_every": 4, "target_update_every": 1000}
+PLAN_NAME = re.compile(r"nt(?P<pattern>17x4|8x6|12x6)(?P<r>r?)(?P<s>s?)(?P<dqn>_rp_tg)?(?:_restart(?P<restart>\d+))?"
+                       r"_(?P<learner>td0|tc|btc)(?:_e(?P<e>[\d.]+))?$")
 TILES = (512, 1024, 2048, 4096, 8192)
 CURVE_FIELDS = ["name", "step", "train_games", "episodes", "completed",
                 "mean", "std", "ci95", "median", "max_tile"] + [f"rate_{t}" for t in TILES]
@@ -190,6 +198,78 @@ def cmd_table(args, std=STANDARD, results=RESULTS):
     print(f"{len(runs)} runs -> {out / 'table.md'}, {out / 'table.csv'}, {out / 'curves.png'}")
 
 
+def read_plan():
+    with PLAN.open(encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def plan_settings(row):
+    """Settings of one arm of the table, only the values that differ from the defaults (settings.py)."""
+    settings = {"algorithm": "ntuple", "ntuple_pattern": row["pattern"]}
+    if row["pattern"] != "17x4":
+        settings["ntuple_symmetric"] = True  # every 6-tuple network shares weights over the 8 symmetries
+    if int(row["redundant"]):
+        settings["ntuple_redundant"] = True
+    if row["learner"] in ("tc", "btc"):
+        settings["ntuple_learner"] = row["learner"]
+    if int(row["restart"]):
+        settings["ntuple_restart"] = int(row["restart"])
+    if row["learner"] == "dqn":
+        settings.update(DQN)
+    settings.update(learning_rate=float(row["learning_rate"]), gamma=1.0)
+    return settings
+
+
+def name_problems(row):
+    """The config name must say what the row says (naming rule in EXPERIMENTS.md)."""
+    m = PLAN_NAME.match(row["config"])
+    if not m:
+        return ["does not follow the naming rule"]
+    learner = "dqn" if m["dqn"] else {"td0": "td", "tc": "tc", "btc": "btc"}[m["learner"]]
+    checks = [(m["pattern"], row["pattern"], "pattern"), (bool(m["r"]), bool(int(row["redundant"])), "redundant"),
+              (bool(m["s"]), row["pattern"] != "17x4", "symmetric"), (learner, row["learner"], "learner"),
+              (int(m["restart"] or 0), int(row["restart"]), "restart"),
+              (m["dqn"] is None or m["learner"] == "td0", True, "dqn is td0 with replay and target")]
+    if m["e"] is not None:
+        checks.append((round(float(m["e"]) / 100, 6), round(float(row["learning_rate"]), 6), "learning rate"))
+    return [f"name says {label} {a!r}, plan says {b!r}" for a, b, label in checks if a != b]
+
+
+def cmd_configs(args):
+    written, problems = [], []
+    for row in read_plan():
+        path = ROOT / "configs" / f"{row['config']}.json"
+        settings = plan_settings(row)
+        problems += [f"{row['config']}: {p}" for p in name_problems(row)]
+        if path.exists():
+            existing = json.loads(path.read_text(encoding="utf-8-sig"))
+            if existing != settings:
+                problems.append(f"{row['config']}: configs/ has {existing}, the plan gives {settings}")
+            continue
+        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+        load_config(path)  # validate what was written
+        written.append(row["config"])
+    print(f"wrote {len(written)} configs" + (": " + ", ".join(written) if written else ""))
+    if problems:
+        raise SystemExit("plan and configs disagree:\n  " + "\n  ".join(problems))
+    print("every config matches experiments/plan.csv")
+
+
+def cmd_status(args):
+    done, todo = [], []
+    for row in read_plan():
+        curve = RESULTS / STANDARD["protocol"] / row["config"] / "curve.csv"
+        rows = list(csv.DictReader(curve.open(encoding="utf-8"))) if curve.exists() else []
+        if rows and int(rows[-1]["step"]) == STANDARD["steps"]:
+            done.append(f"  {row['config']:34s} {float(rows[-1]['mean']):>9,.0f}")
+        else:
+            todo.append(f"  {row['config']:34s} {'(unfinished run in results/)' if curve.parent.exists() else ''}")
+    print(f"done {len(done)} / {len(done) + len(todo)}")
+    print("\n".join(done))
+    print(f"to run ({len(todo)}):")
+    print("\n".join(todo))
+
+
 def cmd_check(args):
     ok = True
     if sys.version_info[:2] != (3, 12):
@@ -215,9 +295,12 @@ def main():
     run.add_argument("--jobs", type=int, default=1, help="evaluations in parallel (results are the same)")
     run.add_argument("--test", action="store_true", help="20k-step trial into outputs/exp_test/")
     sub.add_parser("table", help="collect results/p5m into results/_summary")
+    sub.add_parser("status", help="arms of experiments/plan.csv with and without results")
+    sub.add_parser("configs", help="write missing configs from experiments/plan.csv and check the others")
     sub.add_parser("check", help="check Python, package versions and unit tests")
     args = parser.parse_args()
-    {"run": cmd_run, "table": cmd_table, "check": cmd_check}[args.command](args)
+    {"run": cmd_run, "table": cmd_table, "check": cmd_check, "status": cmd_status,
+     "configs": cmd_configs}[args.command](args)
 
 
 if __name__ == "__main__":

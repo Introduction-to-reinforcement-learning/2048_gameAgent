@@ -1,0 +1,10 @@
+{
+  "algorithm": "ntuple",
+  "ntuple_pattern": "12x6",
+  "ntuple_symmetric": true,
+  "ntuple_redundant": true,
+  "ntuple_learner": "tc",
+  "ntuple_restart": 100,
+  "learning_rate": 1.0,
+  "gamma": 1.0
+}

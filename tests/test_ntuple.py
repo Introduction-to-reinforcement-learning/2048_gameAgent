@@ -14,7 +14,7 @@ from agents.base_agent import Transition
 from agents.ntuple import NTupleAgent
 from agents.ntuple.network import PATTERNS, REDUNDANT, TABLES, NTupleNetwork
 from agents.registry import create_agent, load_agent
-from boardops import SYMMETRIES
+from boardops import SYMMETRIES, action_maps
 from env import Game2048, legal_action_mask, move_board
 from evaluate import evaluate_agent
 from settings import Config, load_config
@@ -107,9 +107,9 @@ class NetworkTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     def test_validation(self):
         broken = [dict(ntuple_pattern=""), dict(ntuple_pattern="3x3"), dict(ntuple_learner="sarsa"),
-                  dict(ntuple_value="v"), dict(ntuple_tables=["stage", "stage"]), dict(ntuple_restart=20),
+                  dict(ntuple_value="v"), dict(ntuple_tables=["stage", "stage"]), dict(ntuple_restart=-1),
                   dict(ntuple_tc_float64=True), dict(ntuple_learner="tc", ntuple_replay=True),
-                  dict(ntuple_value="q", ntuple_symmetric=True), dict(ntuple_redundant=True),
+                  dict(ntuple_value="q", ntuple_learner="tc"), dict(ntuple_redundant=True),
                   # settings the n-tuple agent does not use must keep their defaults
                   dict(network="ntuple"), dict(epsilon_start=0.0), dict(batch_size=32), dict(reward_scale=0.01)]
         nt(ntuple_explore=True, epsilon_start=0.1, epsilon_end=0.0)  # exploration uses the epsilon schedule
@@ -200,6 +200,23 @@ class LearningTests(unittest.TestCase):
             q_after = float(agent.network.lut[agent.network.indices(state) + action * stride].sum())
             # Each of the 17 weights of (s, a) moves by step * error: Q moves by learning_rate * error.
             self.assertAlmostEqual(q_after - q_before, 0.0425 * (target - q_before), places=3)
+
+    def test_symmetric_q_maps_actions(self):
+        # Q(T(s), T(a)) = Q(s, a) for every rotation/reflection T; without mapping the action this fails.
+        agent = random_agent(seed=7, ntuple_value="q", ntuple_symmetric=True)
+        rng = np.random.default_rng(8)
+        for _ in range(5):
+            board = rng.choice([0, 2, 4, 8, 16, 32], size=16)
+            q = agent.q_values(agent.network.lut, agent.network.indices(board)[None])[0]
+            for t, mapping in zip(SYMMETRIES, action_maps()):
+                moved = agent.q_values(agent.network.lut, agent.network.indices(board[t])[None])[0]
+                np.testing.assert_allclose(moved[mapping], q, rtol=1e-5)
+        # The mapping itself: the afterstate of the transformed board under the mapped move is the transformed afterstate.
+        board = np.array([2, 4, 8, 0, 2, 0, 0, 16, 0, 4, 2, 2, 0, 0, 0, 8])
+        for t, mapping in zip(SYMMETRIES, action_maps()):
+            for a in range(4):
+                np.testing.assert_array_equal(move_board(board[t].reshape(4, 4), mapping[a])[0].ravel(),
+                                              move_board(board.reshape(4, 4), a)[0].ravel()[t])
 
     def test_target_weights_are_frozen_between_syncs(self):
         agent = create_agent(nt(ntuple_replay=True, ntuple_target=True, replay_capacity=64, batch_size=4,
@@ -313,8 +330,13 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(agent.history, [])
 
     def test_train_loop_restart_hook(self):
+        for learner in ("btc", "td"):  # btc learns each segment backward; td only changes where episodes start
+            with self.subTest(learner=learner):
+                self.check_restart_hook(learner)
+
+    def check_restart_hook(self, learner):
         def run(directory):
-            cfg = nt(ntuple_learner="btc", ntuple_restart=5, total_steps=3000, checkpoint_every=3000,
+            cfg = nt(ntuple_learner=learner, ntuple_restart=5, total_steps=3000, checkpoint_every=3000,
                      output_dir=str(Path(directory) / "run"))
             agent = create_agent(cfg)
             handed, continued = [], []
@@ -404,7 +426,11 @@ class LearningTests(unittest.TestCase):
                     dict(ntuple_value="q", **replay, ntuple_target=True, target_update_every=3),
                     dict(ntuple_explore=True, epsilon_start=0.2, epsilon_end=0.0, epsilon_decay_steps=100),
                     dict(ntuple_value="q", ntuple_explore=True, epsilon_start=0.2, epsilon_end=0.0, **replay),
-                    dict(ntuple_learner="btc", ntuple_explore=True, epsilon_start=0.2, epsilon_end=0.0)]
+                    dict(ntuple_learner="btc", ntuple_explore=True, epsilon_start=0.2, epsilon_end=0.0),
+                    dict(ntuple_restart=20), dict(ntuple_learner="tc", ntuple_restart=20),
+                    dict(ntuple_value="q", ntuple_symmetric=True),
+                    dict(ntuple_value="q", ntuple_symmetric=True, **replay, ntuple_target=True,
+                         target_update_every=3, ntuple_restart=20)]
         for overrides in variants:
             with self.subTest(**{k: str(v) for k, v in overrides.items()}):
                 agent = create_agent(nt(**overrides))

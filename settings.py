@@ -56,7 +56,7 @@ class Config:
     ntuple_tables: list = field(default_factory=list)  # global tables: stage (big-tile counts), mobility
     ntuple_learner: str = "td"  # td | tc (temporal coherence) | btc (TC backward over each finished game)
     ntuple_tc_float64: bool = False  # keep the TC statistics in float64 (tc, btc)
-    ntuple_restart: int = 0  # restart length L (Matsuzaki, 2017); 0 = off (btc)
+    ntuple_restart: int = 0  # restart length L (Matsuzaki, 2017); 0 = off
     ntuple_init_value: float = 0.0  # optimistic initial value of every afterstate (Guei et al., 2021); 0 = off
     ntuple_value: str = "afterstate"  # afterstate: V(afterstate) | q: Q(s, a) with one table set per action
     ntuple_replay: bool = False  # learn from random minibatches (batch_size, replay_capacity, learning_starts, train_every)
@@ -135,12 +135,10 @@ class Config:
         rules = [
             (self.ntuple_redundant and self.ntuple_pattern not in {"4x6", "8x6", "12x6"},
              "ntuple_redundant needs a 6-tuple pattern (4x6, 8x6, 12x6)"),
-            (self.ntuple_restart and self.ntuple_learner != "btc", "ntuple_restart needs ntuple_learner='btc'"),
             (self.ntuple_tc_float64 and self.ntuple_learner == "td", "ntuple_tc_float64 needs ntuple_learner tc or btc"),
             ((self.ntuple_replay or self.ntuple_target) and self.ntuple_learner != "td",
              "ntuple_replay and ntuple_target work with ntuple_learner='td' only"),
-            (self.ntuple_value == "q" and (self.ntuple_symmetric or tables or self.ntuple_learner != "td"),
-             "ntuple_value='q' needs ntuple_learner='td', no ntuple_symmetric and no ntuple_tables"),
+            (self.ntuple_value == "q" and self.ntuple_learner != "td", "ntuple_value='q' needs ntuple_learner='td'"),
         ]
         for broken, message in rules:
             if broken:

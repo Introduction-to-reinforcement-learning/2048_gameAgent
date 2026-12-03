@@ -1,0 +1,15 @@
+{
+  "algorithm": "ntuple",
+  "ntuple_pattern": "12x6",
+  "ntuple_symmetric": true,
+  "ntuple_redundant": true,
+  "ntuple_replay": true,
+  "ntuple_target": true,
+  "batch_size": 32,
+  "replay_capacity": 200000,
+  "learning_starts": 2000,
+  "train_every": 4,
+  "target_update_every": 1000,
+  "learning_rate": 0.02,
+  "gamma": 1.0
+}

@@ -75,6 +75,7 @@ class NTupleNetwork:
         self.cells = np.array([[16] * (width - len(s)) + list(t[np.asarray(s)])
                                for t in transforms for s in shapes])
         self.offsets = np.array([starts[i] for _ in transforms for i in range(len(shapes))])
+        self.feature_transforms = np.array([k for k in range(len(transforms)) for _ in shapes])  # index in SYMMETRIES
         self.place = values ** np.arange(width - 1, -1, -1)
         self.tables = [(starts[len(shapes) + i], index) for i, (index, _) in enumerate(tables)]
         self.features = len(self.cells) + len(self.tables)  # weights read per board

@@ -100,3 +100,21 @@ def batch_moves(exps):
     moved = (afters != exps[:, None]).reshape(len(exps), 4, -1).any(axis=2)
     return (np.ascontiguousarray(afters), np.stack([g_up, g_left, g_right, g_down], axis=1),
             np.stack([m_up, m_left, m_right, m_down], axis=1), moved)
+
+
+@lru_cache(maxsize=None)
+def action_maps():
+    """(8, 4): ACTION_MAP[t][a] is the move on the transformed board that matches move a on the original board,
+    so that the afterstate of (board.ravel()[t], ACTION_MAP[t][a]) is the afterstate of (board, a) transformed by t.
+    Rotations cycle the moves and reflections swap them; symmetric Q-values need this (agents/ntuple)."""
+    rng = np.random.default_rng(0)
+    probes = rng.integers(0, 6, size=(32, 16))  # random exponent boards; together they tell every move apart
+    maps = np.zeros((len(SYMMETRIES), 4), dtype=np.int64)
+    for k, t in enumerate(SYMMETRIES):
+        for a in range(4):
+            matches = [b for b in range(4)
+                       if all(np.array_equal(afterstates(p[t])[0][b], afterstates(p)[0][a][t]) for p in probes)]
+            if len(matches) != 1:
+                raise RuntimeError(f"no unique move for transform {k}, action {a}: {matches}")
+            maps[k, a] = matches[0]
+    return maps

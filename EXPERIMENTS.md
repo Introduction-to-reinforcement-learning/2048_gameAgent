@@ -43,9 +43,9 @@ python -m venv .venv
 | `ntuple_tables` | `[]` | 전역 표 `stage`(큰 타일 수), `mobility`(빈칸·쌍) | |
 | `ntuple_learner` | `td` | `td`, `tc`(가중치별 적응 학습률), `btc`(판이 끝난 뒤 역순 TC) | |
 | `ntuple_tc_float64` | false | TC 통계를 float64로 | tc·btc |
-| `ntuple_restart` | 0 (끔) | restart의 L | btc |
+| `ntuple_restart` | 0 (끔) | restart의 L. btc는 구간마다 역순 갱신, 다른 학습 방식은 시작 위치만 바뀜 | |
 | `ntuple_init_value` | 0 (끔) | 낙관적 초기값 | |
-| `ntuple_value` | `afterstate` | `afterstate`(V) 또는 `q`(Q(s,a)) | q는 td, 대칭·전역 표 불가 |
+| `ntuple_value` | `afterstate` | `afterstate`(V) 또는 `q`(Q(s,a)). 대칭 공유 시 행동도 함께 회전·반사 | q는 td |
 | `ntuple_replay` | false | replay 미니배치 (`batch_size`, `replay_capacity`, `learning_starts`, `train_every`) | td |
 | `ntuple_target` | false | target 가중치 (`target_update_every`) | td |
 | `ntuple_explore` | false | ε-greedy 탐색 (`epsilon_start`, `epsilon_end`, `epsilon_decay_steps`) | |
@@ -55,7 +55,51 @@ python -m venv .venv
 - 이름 규칙: `nt{패턴}{r}{s}[_{표}][_q][_rp][_tg][_ex][_restart{L}][_o{초기값/1000}k]_{td0|tc|btc}[64][_e{learning_rate×100}]`
   - 예: `nt8x6rs_restart100_btc_e100`, `nt17x4_q_rp_tg_td0_e1`
 
-## 4. 실행
+## 4. 조합 표 (`experiments/plan.csv`, 40칸)
+
+- 표의 한 줄 = 설정 파일 하나. `tools/exp.py configs`가 표에서 설정 파일을 만들고, 이미 있는 파일은 표와 같은지 확인합니다
+- `tools/exp.py status`: 결과가 있는 칸과 아직 돌리지 않은 칸
+
+**패턴 (3종)**
+
+| 패턴 | 구성 | 출처 |
+|---|---|---|
+| `17x4` | 4칸 tuple 17개: 가로 4, 세로 4, 2×2 정사각형 9. 대칭 공유 없음 | Szubert & Jaśkowski (2014) |
+| `8x6` | 6칸 tuple 8개, 회전·반사 8가지로 가중치 공유 | TDL2048의 `8x6patt` |
+| `12x6` | 6칸 tuple 12개 (greedy 선택), 대칭 공유 | bence.io 2048 학위논문 그림 3.4 |
+
+**학습 방식 (4종).** 모두 afterstate 가치 V(s′)를 학습합니다
+
+| 학습 | 내용 | 출처 | 학습률 |
+|---|---|---|---|
+| `td` | TD(0), 매 수마다 온라인 갱신 | Szubert & Jaśkowski (2014) | 17×4 0.0425, 6칸 0.48 |
+| `tc` | temporal coherence: 가중치마다 적응 학습률 | Jaśkowski (2018) | 1.0 |
+| `btc` | 판이 끝난 뒤 역순으로 TC 갱신 | Matsuzaki (2017) | 1.0 |
+| `dqn` | TD + replay(20만, 4수마다 32개) + target(1,000번 갱신마다 동기화), ε = 0 | DQN 요소 (HyeongWoo 설정) | 0.02 |
+
+**추가 기법 (4종):** 없음, 작은 tuple(`r`), restart(L = 100), 둘 다
+
+- 작은 tuple: 6칸 tuple 안의 4칸 줄, 2×2, 3칸 줄 (Jaśkowski, 2018). 17×4에는 해당 없음
+- restart: 판이 끝나면 직전 구간의 가운데 보드에서 다시 둠 (Matsuzaki, 2017). btc는 구간마다 역순 갱신, 다른 학습 방식은 시작 위치만 바뀜
+
+**설정 이름** (`_e…`는 학습률 × 100. 17×4 td는 문헌 이름 그대로 `nt17x4_td0`)
+
+| 패턴 | 학습 | 없음 | 작은 tuple | restart | 둘 다 |
+|---|---|---|---|---|---|
+| 17x4 | td | `nt17x4_td0` | – | `nt17x4_restart100_td0` | – |
+| | tc | `nt17x4_tc_e100` | – | `nt17x4_restart100_tc_e100` | – |
+| | btc | `nt17x4_btc_e100` | – | `nt17x4_restart100_btc_e100` | – |
+| | dqn | `nt17x4_rp_tg_td0_e2` | – | `nt17x4_rp_tg_restart100_td0_e2` | – |
+| 8x6 | td | `nt8x6s_td0_e48` | `nt8x6rs_td0_e48` | `nt8x6s_restart100_td0_e48` | `nt8x6rs_restart100_td0_e48` |
+| | tc | `nt8x6s_tc_e100` | `nt8x6rs_tc_e100` | `nt8x6s_restart100_tc_e100` | `nt8x6rs_restart100_tc_e100` |
+| | btc | `nt8x6s_btc_e100` | `nt8x6rs_btc_e100` | `nt8x6s_restart100_btc_e100` | `nt8x6rs_restart100_btc_e100` |
+| | dqn | `nt8x6s_rp_tg_td0_e2` | `nt8x6rs_rp_tg_td0_e2` | `nt8x6s_rp_tg_restart100_td0_e2` | `nt8x6rs_rp_tg_restart100_td0_e2` |
+| 12x6 | td·tc·btc·dqn | 8x6 줄의 `8x6`을 `12x6`으로 | | | |
+
+- 이름의 조각: `r` 작은 tuple, `s` 대칭 공유, `rp` replay, `tg` target, `restart100` restart L = 100, `td0`·`tc`·`btc` 학습 방식
+- dqn 칸은 가치 표 + target 사본 + replay라, 메모리가 같은 망의 tc·btc(가치 표 + TC 통계 2개)와 비슷하거나 약간 적습니다
+
+## 5. 실행
 
 ```bash
 git pull
@@ -67,7 +111,7 @@ git pull
 - 중간에 멈췄으면 `results/p5m/<설정 이름>/`을 지우고 다시 실행합니다
 - 시험 삼아 짧게 돌려 보기: `tools/exp.py run <설정 이름> --test` (2만 스텝, 결과는 `outputs/exp_test/`)
 
-## 5. 결과 올리기
+## 6. 결과 올리기
 
 ```bash
 git add results/p5m/<설정 이름>
@@ -84,7 +128,7 @@ git push
 | `train/train_episodes.csv`, `train_updates.csv`: 학습 판 기록 | `evaluation_config.json` (컴퓨터의 절대 경로 포함) |
 | `meta.json`: 커밋, 버전, CPU, 스텝/초, 시각 | 중간 체크포인트 (평가 뒤 자동 삭제) |
 
-## 6. 모아 보기
+## 7. 모아 보기
 
 ```bash
 .venv/Scripts/python.exe tools/exp.py table     # results/_summary/ 에 table.md, table.csv, curves.png
@@ -92,7 +136,7 @@ git push
 
 - 표와 그림은 각자 만들어 봅니다. 여러 명이 고치는 파일을 만들지 않으려고 git에 올리지 않습니다
 
-## 7. 규칙
+## 8. 규칙
 
 - 담당은 팀 안에서 나눕니다. 같은 설정을 두 사람이 돌리지 않게 합니다
 - 표를 채우는 동안 기존 설정의 동작을 바꾸는 코드 변경은 하지 않습니다
@@ -100,14 +144,14 @@ git push
   - 동작을 꼭 바꿔야 하면 팀에 알리고 표준 이름(`p5m`)을 바꿉니다
 - 통합(커밋 `f77e5fa`) 이전의 n-tuple 체크포인트는 지금 코드로 읽히지 않습니다
 
-## 8. 해석할 때 주의
+## 9. 해석할 때 주의
 
 - 100판 평가 하나의 표준오차는 평균의 약 3~4%입니다
 - 학습 시드가 하나라 시드에 따른 차이(약 6~9%)가 점수에 섞여 있습니다
 - 그래서 **15% 미만의 차이는 판정을 보류**합니다. 다중 시드 평가는 지금은 하지 않습니다
 - 다른 CPU에서 돌린 결과는 float 연산 순서 차이로 비트 단위까지 같지 않을 수 있습니다 (`meta.json`의 CPU 기록). 크기는 시드 차이보다 작습니다
 
-## 9. 자원 (5M 한 개, 3~4개 동시 실행 기준)
+## 10. 자원 (5M 한 개, 3~4개 동시 실행 기준)
 
 | 망 | 학습 메모리 | 남는 파일 (`final.pt` + `tc_state.npz`) | 시간 |
 |---|---|---|---|
