@@ -24,8 +24,17 @@ With replay, the errors of a minibatch are computed first and then applied toget
 
 Patterns (ntuple_pattern):
   "17x4": 4 rows, 4 columns and 9 2x2 squares, no weight sharing (Szubert & Jaskowski)
-  "4x6" : the four 6-tuples of Yeh et al. with 8-fold symmetric sampling (afterstate only;
-          4 x 18^6 float32 weights = 544 MB, doubled when ntuple_target is on)
+  "4x6" : the four 6-tuples of Yeh et al. with 8-fold symmetric sampling (afterstate only)
+  "8x6" : the eight 6-tuples of Matsuzaki, symmetric sampling (afterstate only)
+  "12x6": the ten distinct published 6-tuples (Yeh, Jaskowski, Matsuzaki) plus two shapes chosen
+          here, 012348 and 0156ab, that no published tuple matches under rotation/reflection.
+          Not a network from the literature.
+  or a custom pattern in TDL2048+ notation, e.g. "012345 456789": space-separated tuples of
+  hexadecimal cells 0-f (row-major, 0 = top-left, f = bottom-right), always symmetric sampling.
+  Tuple definitions for 4x6 and 8x6 follow TDL2048+ (github.com/moporgic/TDL2048).
+  Memory (float32, 18 tile values per cell): one 6-tuple table = 18^6 weights = 136 MB, so
+  4x6 = 544 MB, 8x6 = 1.09 GB, 12x6 = 1.63 GB; ntuple_target doubles it in RAM. Checkpoints
+  store only the online weights (the target copy is rebuilt from them on load).
 
 Training:   python train.py --config configs/ntuple_dqn.json
 Evaluation: python evaluate.py --checkpoint outputs/ntuple_dqn/final.pt
@@ -35,7 +44,7 @@ import numpy as np
 import torch
 from agents.afterstate_cnn_agent import (BASE, SYMMETRIES, batch_moves, candidate_rewards,
                                          to_exponents)
-from agents.base_agent import ENVIRONMENT_ID, ActionResult, BaseAgent, read_checkpoint
+from agents.base_agent import ENVIRONMENT_ID, ActionResult, BaseAgent
 from settings import Config
 
 # name -> (list of tuples of cell indices 0..15 in row-major order, use 8-fold symmetric sampling)
@@ -44,19 +53,44 @@ PATTERNS = {
              + [[r * 4 + c for r in range(4)] for c in range(4)]
              + [[r * 4 + c, r * 4 + c + 1, (r + 1) * 4 + c, (r + 1) * 4 + c + 1]
                 for r in range(3) for c in range(3)], False),
-    "4x6": ([[0, 1, 2, 3, 4, 5], [4, 5, 6, 7, 8, 9], [0, 1, 2, 4, 5, 6], [4, 5, 6, 8, 9, 10]], True),
 }
+
+
+def hex_tuples(text):
+    """TDL2048+ notation "012345 456789" -> [[0, 1, 2, 3, 4, 5], [4, 5, 6, 7, 8, 9]]."""
+    tuples = []
+    for token in text.split():
+        if not all(ch in "0123456789abcdefABCDEF" for ch in token) or len(set(token.lower())) != len(token):
+            raise ValueError(f"Bad tuple {token!r}: use distinct hexadecimal cells 0-f")
+        tuples.append([int(ch, 16) for ch in token])
+    if not tuples:
+        raise ValueError("A custom n-tuple pattern needs at least one tuple")
+    return tuples
+
+
+PATTERNS["4x6"] = (hex_tuples("012345 456789 012456 45689a"), True)
+PATTERNS["8x6"] = (hex_tuples("012456 456789 012345 234569 01259a 345678 134567 01489a"), True)
+PATTERNS["12x6"] = (hex_tuples("012456 456789 012345 234569 01259a 345678 134567 01489a "
+                               "45689a 89abcd 012348 0156ab"), True)
+
+
+def resolve_pattern(name):
+    if name in PATTERNS:
+        return PATTERNS[name]
+    try:
+        return hex_tuples(name), True
+    except ValueError as error:
+        raise ValueError(f"ntuple_pattern must be one of {list(PATTERNS)} or hexadecimal tuples "
+                         f"such as '012345 456789' ({error})") from None
 METRICS_EVERY = 100
 
 
 class NTupleDQNAgent(BaseAgent):
     def __init__(self, config):
         self.config = config.validate()
-        if config.ntuple_pattern not in PATTERNS:
-            raise ValueError(f"ntuple_pattern must be one of {list(PATTERNS)}")
         if config.ntuple_value not in {"afterstate", "q"}:
             raise ValueError("ntuple_value must be afterstate or q")
-        tuples, symmetric = PATTERNS[config.ntuple_pattern]
+        tuples, symmetric = resolve_pattern(config.ntuple_pattern)
         if config.ntuple_value == "q" and symmetric:
             raise ValueError("Q-values are not symmetric under board transforms; "
                              "use a pattern without symmetric sampling for ntuple_value='q'")
@@ -82,7 +116,9 @@ class NTupleDQNAgent(BaseAgent):
         per_action = len(tuples) * self.table_size
         self.action_stride = per_action
         self.weights = np.zeros(per_action * (4 if self.q_mode else 1), dtype=np.float32)
-        self.target_weights = self.weights.copy() if config.ntuple_target else None
+        # np.zeros pages are only committed when written, so an unused target copy costs no RAM.
+        self.target_weights = np.zeros_like(self.weights) if config.ntuple_target else None
+        self.target_needs_sync = False
 
         if config.ntuple_replay:
             capacity = config.replay_capacity
@@ -205,7 +241,15 @@ class NTupleDQNAgent(BaseAgent):
             return batch["reward"] + self.config.gamma * best
         return best
 
+    def sync_target_if_needed(self):
+        """After load(), the target copy is filled from the weights on the first update only, so
+        evaluation of a large network never holds a second full copy in memory."""
+        if self.target_weights is not None and self.target_needs_sync:
+            self.target_weights[:] = self.weights
+            self.target_needs_sync = False
+
     def update(self, batch):
+        self.sync_target_if_needed()
         if self.q_mode:
             index = self.feature_index(batch["state"], batch["action"])
         else:
@@ -253,14 +297,16 @@ class NTupleDQNAgent(BaseAgent):
                    "config": self.config.to_dict(),
                    "model": {"weights": torch.from_numpy(self.weights)},
                    "env_steps": self.env_steps, "updates": self.updates}
-        if self.target_weights is not None:
-            payload["target_model"] = {"weights": torch.from_numpy(self.target_weights)}
         temporary = path.with_suffix(path.suffix + ".tmp")
         torch.save(payload, temporary)
         temporary.replace(path)
 
     def load(self, path):
-        payload = read_checkpoint(path)
+        # Memory-mapped: evaluation pages in only the table entries it touches. Writes stay private
+        # to this process (copy-on-write), never reaching the checkpoint file.
+        payload = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+        if payload.get("format_version") != 1 or payload.get("environment") != ENVIRONMENT_ID:
+            raise ValueError("Unsupported checkpoint format or mismatched environment/action order")
         old = {**Config().to_dict(), **payload["config"]}
         new = self.config.to_dict()
         old.pop("device", None)
@@ -268,11 +314,13 @@ class NTupleDQNAgent(BaseAgent):
         if old != new:
             raise ValueError("Use registry.load_agent to restore the checkpoint configuration automatically")
         weights = payload["model"]["weights"].numpy()
-        if weights.shape != self.weights.shape:
+        if weights.shape != self.weights.shape or weights.dtype != np.float32:
             raise ValueError("Checkpoint weights do not match the n-tuple pattern")
-        self.weights[:] = weights
+        # Use the loaded array itself instead of copying it: one copy of a 1-2 GB table in memory.
+        self.weights = weights
         if self.target_weights is not None:
-            self.target_weights[:] = payload.get("target_model", payload["model"])["weights"].numpy()
+            self.target_weights = np.zeros_like(self.weights)
+            self.target_needs_sync = True   # filled from the weights at the first update
         self.env_steps = payload["env_steps"]
         self.updates = payload["updates"]
         return self

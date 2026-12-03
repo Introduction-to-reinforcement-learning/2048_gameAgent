@@ -64,6 +64,28 @@ class FeatureTests(unittest.TestCase):
         finally:
             del ntuple_dqn_agent.PATTERNS["test_sym"]
 
+    def test_6tuple_patterns_match_published_definitions(self):
+        P = ntuple_dqn_agent.PATTERNS
+        self.assertEqual(P["4x6"][0], [[0, 1, 2, 3, 4, 5], [4, 5, 6, 7, 8, 9], [0, 1, 2, 4, 5, 6], [4, 5, 6, 8, 9, 10]])
+        self.assertEqual(P["8x6"][0][-1], [0, 1, 4, 8, 9, 10])
+        self.assertEqual([len(P[k][0]) for k in ("4x6", "8x6", "12x6")], [4, 8, 12])
+        # The 12 tuples of 12x6 are distinct shapes: none is a rotation/reflection of another.
+        def canon(cells):
+            return min(tuple(sorted(int(np.argsort(p)[c]) for c in cells)) for p in SYMMETRIES)
+        self.assertEqual(len({canon(t) for t in P["12x6"][0]}), 12)
+
+    def test_custom_hex_pattern(self):
+        agent = create_agent(nt_config(ntuple_pattern="015 26a"))
+        self.assertEqual(agent.num_features, 16)
+        rng = np.random.default_rng(4)
+        agent.weights[:] = rng.normal(size=agent.weights.shape).astype(np.float32)
+        exps = to_exponents(random_board(rng)).reshape(16)
+        values = [agent.evaluate(agent.weights, exps[perm][None])[0] for perm in SYMMETRIES]
+        np.testing.assert_allclose(values, values[0], rtol=1e-6)
+        for bad in ("01g", "0110", ""):
+            with self.assertRaises(ValueError):
+                create_agent(nt_config(ntuple_pattern=bad))
+
     def test_invalid_switches(self):
         with self.assertRaises(ValueError):
             create_agent(nt_config(ntuple_pattern="3x3"))
@@ -152,8 +174,9 @@ class IntegrationTests(unittest.TestCase):
                             agent.save(path)
                             loaded = load_agent(path)
                             np.testing.assert_array_equal(loaded.weights, agent.weights)
-                            if target:
-                                np.testing.assert_array_equal(loaded.target_weights, agent.target_weights)
+                            if target:  # checkpoints keep only the weights; the target copy is rebuilt
+                                loaded.sync_target_if_needed()
+                                np.testing.assert_array_equal(loaded.target_weights, agent.weights)
                             self.assertEqual(loaded.env_steps, agent.env_steps)
                             before = (loaded.weights.copy(), loaded.env_steps, loaded.updates)
                             records = evaluate_agent(loaded, episodes=1, progress=False)

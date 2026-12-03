@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# 5M-step training + evaluation for ntuple_afterstate_dqn and ntuple_dqn.
-#   bash run_ntuple_5m.sh              # both, one after the other
-#   bash run_ntuple_5m.sh --parallel   # both at once (uses 2 CPU cores)
+# 5M-step training + evaluation of n-tuple configs (configs/<name>_5m.json).
+#   bash run_ntuple_5m.sh                       # ntuple_afterstate_dqn, ntuple_dqn, one after the other
+#   bash run_ntuple_5m.sh --parallel            # the same two at once (2 CPU cores)
+#   bash run_ntuple_5m.sh ntuple_8x6_afterstate_dqn ntuple_12x6_afterstate_dqn   # any names
 #   PYTHON=.venv/Scripts/python.exe bash run_ntuple_5m.sh   # choose the Python to use
 # Before each run it prints the expected training time, from this PC's speed in an earlier run
-# of the same config (outputs/<name>/run_info.json) when one exists, else from 2,650 steps/s
-# (measured for these configs on a 2-core Linux machine, 2026-12-02).
+# of the same config (outputs/<name>/run_info.json) when one exists, else from the speed measured
+# for that config on a 2-core Linux machine on 2026-12-02.
+# RAM while training: 17x4 well under 1 GB; 8x6 about 2.3 GB; 12x6 about 3.4 GB (target copy included).
 set -u
 cd "$(dirname "$0")"
 PY=${PYTHON:-python}
-NAMES=(ntuple_afterstate_dqn ntuple_dqn)
+PARALLEL=0
+if [ "${1:-}" = "--parallel" ]; then PARALLEL=1; shift; fi
+if [ $# -gt 0 ]; then NAMES=("$@"); else NAMES=(ntuple_afterstate_dqn ntuple_dqn); fi
 
 estimate() {  # estimate <name>: print the expected training time and finish time
   "$PY" - "$1" <<'EOF'
@@ -22,7 +26,10 @@ info = Path(f"outputs/{name}/run_info.json")
 if info.exists():
     speed, basis = json.loads(info.read_text(encoding="utf-8"))["steps_per_second"], f"this PC's earlier run ({info})"
 else:
-    speed, basis = 2650.0, "2,650 steps/s measured on a 2-core Linux machine"
+    measured = {"ntuple_afterstate_dqn": 2694, "ntuple_dqn": 2657,
+                "ntuple_8x6_afterstate_dqn": 2168, "ntuple_12x6_afterstate_dqn": 1893}
+    speed = measured.get(name, 1900)
+    basis = "measured on a 2-core Linux machine" if name in measured else "assumed; no measurement for this config"
 seconds = steps / speed
 done = datetime.now() + timedelta(seconds=seconds)
 print(f"[{name}_5m] {steps:,} steps at ~{speed:,.0f} steps/s ({basis})")
@@ -40,8 +47,8 @@ run() {  # run <name>: train, then evaluate on the default and the held-out seed
       --output "outputs/${name}_5m_eval_heldout"
 }
 
-if [ "${1:-}" = "--parallel" ]; then
-  echo "Running both in parallel; each log goes to outputs/<name>_5m.log"
+if [ "$PARALLEL" = 1 ]; then
+  echo "Running ${#NAMES[@]} configs in parallel; each log goes to outputs/<name>_5m.log"
   for n in "${NAMES[@]}"; do estimate "$n"; done
   for n in "${NAMES[@]}"; do run "$n" > "outputs/${n}_5m.log" 2>&1 & done
   wait

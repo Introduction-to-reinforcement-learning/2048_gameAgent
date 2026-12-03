@@ -39,7 +39,7 @@ class Config:
     symmetry_augment: str = "none"   # afterstate_cnn: none | random | all (8 board symmetries)
     search_depth: int = 0            # afterstate_cnn evaluation: 0 = 1-ply, 1 = depth-1 expectimax
     # Added for algorithm='ntuple_dqn' (n-tuple network with switchable DQN components).
-    ntuple_pattern: str = "17x4"     # 17x4 (Szubert) | 4x6 (Yeh, symmetric, afterstate only)
+    ntuple_pattern: str = "17x4"     # 17x4 | 4x6 | 8x6 | 12x6 | hex tuples "012345 456789"; 6-tuples: afterstate only
     ntuple_value: str = "afterstate" # afterstate: V(afterstate) | q: Q(s, a) as in DQN
     ntuple_replay: bool = False      # learn from random minibatches of a replay buffer
     ntuple_target: bool = False      # bootstrap from a target copy of the weights
