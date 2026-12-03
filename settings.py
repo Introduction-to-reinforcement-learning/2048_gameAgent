@@ -32,6 +32,17 @@ class Config:
     device: str = "cpu"
     torch_threads: int = 1
     output_dir: str = "outputs/dqn_cnn"
+    # Added for algorithm='afterstate_cnn' and network='deep_cnn'. Defaults leave the other
+    # algorithms unchanged, and checkpoints saved before these fields existed still load.
+    conv_layers: int = 4             # deep_cnn: number of 3x3 convolution layers
+    n_step: int = 1                  # afterstate_cnn: n-step TD target (1 = TD(0))
+    symmetry_augment: str = "none"   # afterstate_cnn: none | random | all (8 board symmetries)
+    search_depth: int = 0            # afterstate_cnn evaluation: 0 = 1-ply, 1 = depth-1 expectimax
+    # Added for algorithm='ntuple_dqn' (n-tuple network with switchable DQN components).
+    ntuple_pattern: str = "17x4"     # 17x4 (Szubert) | 4x6 (Yeh, symmetric, afterstate only)
+    ntuple_value: str = "afterstate" # afterstate: V(afterstate) | q: Q(s, a) as in DQN
+    ntuple_replay: bool = False      # learn from random minibatches of a replay buffer
+    ntuple_target: bool = False      # bootstrap from a target copy of the weights
 
     def validate(self):
         if not 0 <= self.gamma <= 1:
@@ -41,7 +52,7 @@ class Config:
         positive = ("channels", "conv_depth", "hidden_units", "batch_size",
                     "replay_capacity", "train_every", "target_update_every",
                     "epsilon_decay_steps", "total_steps", "checkpoint_every",
-                    "evaluation_episodes", "torch_threads")
+                    "evaluation_episodes", "torch_threads", "conv_layers", "n_step")
         for name in positive:
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
@@ -56,6 +67,10 @@ class Config:
             raise ValueError("encoding must be one_hot or log2")
         if self.reward not in {"score", "merge_bonus"}:
             raise ValueError("reward must be score or merge_bonus")
+        if self.symmetry_augment not in {"none", "random", "all"}:
+            raise ValueError("symmetry_augment must be none, random, or all")
+        if self.search_depth not in (0, 1) or isinstance(self.search_depth, bool):
+            raise ValueError("search_depth must be 0 or 1")
         return self
 
     def to_dict(self):

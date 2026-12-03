@@ -1,3 +1,4 @@
+from agents.afterstate_cnn_agent import AfterstateCNNAgent
 from agents.base_agent import read_checkpoint
 from agents.dqn_agent import DQNAgent
 from agents.ntuple_agent import (NTuple2x4x6Agent, NTuple4x6Agent, NTuple8x6Agent, NTuple8x6BTCAgent,
@@ -7,8 +8,10 @@ from agents.ntuple_agent import (NTuple2x4x6Agent, NTuple4x6Agent, NTuple8x6Agen
                                  NTuple12x6Agent, NTuple12x6BTCAgent, NTuple12x6OTCAgent, NTuple12x6OTDAgent,
                                  NTuple12x6RBTC64Agent, NTuple12x6RBTCAgent, NTuple12x6RRestart20BTCAgent,
                                  NTuple12x6RRestart100BTCAgent, NTuple12x6TCAgent, NTupleAgent)
+from agents.ntuple_dqn_agent import NTupleDQNAgent
 from agents.reinforce_agent import ReinforceAgent
 from agents.student_agent import StudentAgent
+from agents.td_agent import TDAfterstateAgent
 from settings import Config
 
 # STUDENT EDIT E4: Edit StudentAgent directly or register a new class here.
@@ -25,7 +28,9 @@ AGENTS = {"dqn": DQNAgent, "reinforce": ReinforceAgent, "student": StudentAgent,
           "nt12x6rs_restart100_btc": NTuple12x6RRestart100BTCAgent,
           "nt12x6rs_restart20_btc": NTuple12x6RRestart20BTCAgent,
           "nt8x6s_otd80k": NTuple8x6OTDAgent, "nt12x6s_otd80k": NTuple12x6OTDAgent,
-          "nt8x6s_otc80k": NTuple8x6OTCAgent, "nt12x6s_otc80k": NTuple12x6OTCAgent}
+          "nt8x6s_otc80k": NTuple8x6OTCAgent, "nt12x6s_otc80k": NTuple12x6OTCAgent,
+          "td_afterstate": TDAfterstateAgent, "afterstate_cnn": AfterstateCNNAgent,
+          "ntuple_dqn": NTupleDQNAgent}
 
 
 def create_agent(config):
