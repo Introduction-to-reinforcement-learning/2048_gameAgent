@@ -1,0 +1,16 @@
+{
+  "model": "ntuple_cnn",
+  "episodes_requested": 100,
+  "episodes_completed": 100,
+  "episodes_truncated": 0,
+  "evaluation_complete": true,
+  "mean_score": 13245.92,
+  "score_std": 4895.540860494138,
+  "std_ddof": 1,
+  "reached_512": 96,
+  "rate_512": 0.96,
+  "reached_1024": 68,
+  "rate_1024": 0.68,
+  "reached_2048": 2,
+  "rate_2048": 0.02
+}
