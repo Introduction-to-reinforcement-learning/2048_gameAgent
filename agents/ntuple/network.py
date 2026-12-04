@@ -64,6 +64,8 @@ class NTupleNetwork:
     Global tables (values of TABLES) add one weight per board each, after the shape tables.
     actions > 1 keeps one full set of tables per action (Q-values); indices_of() then reads action 0 and
     callers add action * stride.
+    Tiles above the range (2^16 = 65536 and up, with values=16) read the weights of the largest tile the tables
+    hold (2^15), so a strong agent keeps playing instead of failing; boards without such tiles are unaffected.
     """
     def __init__(self, shapes, symmetric=False, values=16, dtype=np.float32, tables=(), actions=1):
         self.values = values
@@ -96,8 +98,9 @@ class NTupleNetwork:
         """Weight indices (boards, features) for a batch of boards given as exponents (boards, 16)."""
         padded = np.zeros((len(exponents), 17), dtype=np.int64)  # cell 16 is the padding cell
         padded[:, :16] = exponents
-        if padded.max() >= self.values:
-            raise ValueError(f"Tile exceeds the n-tuple range (2^{self.values - 1})")
+        if padded.max() >= self.values:  # a 65536 tile or larger: read it as the largest tile in range
+            np.minimum(padded, self.values - 1, out=padded)
+            exponents = padded[:, :16]
         index = self.offsets + padded[:, self.cells] @ self.place
         if self.tables:
             index = np.column_stack([index] + [start + table(exponents) for start, table in self.tables])

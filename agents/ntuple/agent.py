@@ -85,8 +85,6 @@ class NTupleAgent(BaseAgent):
         if not len(legal):
             raise ValueError("act() requires at least one legal action; do not select actions in terminal states")
         exponents = self.network.exponents(state)
-        if exponents.max() >= self.network.values:
-            raise ValueError(f"Tile exceeds the n-tuple range (2^{self.network.values - 1})")
         if training and self.config.ntuple_explore and self.rng.random() < self.epsilon():
             self.chosen = None  # learn() recomputes what it needs for this move
             return ActionResult(int(self.rng.choice(legal)))
