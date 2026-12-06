@@ -1,7 +1,19 @@
-"""Central configuration. Reject unknown fields to catch misspelled settings."""
-from dataclasses import asdict, dataclass
+"""Central configuration. Reject unknown fields to catch misspelled settings.
+
+A config file names one experiment arm and lists only the values that differ from the defaults below.
+Options added after the template are off by default, so older configs keep their meaning; a value that the
+chosen algorithm does not use must stay at its default (validate() rejects it), so nothing is silently ignored.
+"""
+from dataclasses import MISSING, asdict, dataclass, field, fields
 import json
 from pathlib import Path
+
+NTUPLE_PATTERNS = ("17x4", "2x4_2x6", "4x6", "8x6", "12x6")
+NTUPLE_TABLES = ("stage", "mobility")
+# Settings of the neural-network agents (template DQN/REINFORCE and algorithm="afterstate").
+TORCH_SETTINGS = ("network", "encoding", "channels", "conv_depth", "hidden_units", "batch_size", "replay_capacity",
+                  "learning_starts", "train_every", "target_update_every", "epsilon_start", "epsilon_end",
+                  "epsilon_decay_steps", "grad_clip", "conv_layers", "n_step", "symmetry_augment")
 
 
 @dataclass
@@ -31,6 +43,7 @@ class Config:
     seed: int = 42
     device: str = "cpu"
     torch_threads: int = 1
+<<<<<<< HEAD
     output_dir: str = "outputs/dqn_cnn"
     # Added for algorithm='afterstate_cnn' and network='deep_cnn'. Defaults leave the other
     # algorithms unchanged, and checkpoints saved before these fields existed still load.
@@ -43,6 +56,27 @@ class Config:
     ntuple_value: str = "afterstate" # afterstate: V(afterstate) | q: Q(s, a) as in DQN
     ntuple_replay: bool = False      # learn from random minibatches of a replay buffer
     ntuple_target: bool = False      # bootstrap from a target copy of the weights
+=======
+    output_dir: str = ""  # empty: outputs/<config file name> (load_config), or outputs/<algorithm>
+    # network="deep_cnn" and algorithm="afterstate" (agents/afterstate_agent.py)
+    conv_layers: int = 4  # deep_cnn: number of 3x3 convolution layers
+    n_step: int = 1  # afterstate: n-step TD target (1 = TD(0))
+    symmetry_augment: str = "none"  # afterstate: none | random | all (8 board symmetries) of training inputs
+    # algorithm="ntuple" (agents/ntuple/). learning_rate is the step on V itself; each weight moves by
+    # learning_rate / (weights read per board). Every option below is off by default.
+    ntuple_pattern: str = ""  # required: 17x4 | 2x4_2x6 | 4x6 | 8x6 | 12x6
+    ntuple_symmetric: bool = False  # read each tuple at the 8 rotations/reflections, sharing its table
+    ntuple_redundant: bool = False  # add small tuples lying inside the 6-tuples (Jaskowski, 2018)
+    ntuple_tables: list = field(default_factory=list)  # global tables: stage (big-tile counts), mobility
+    ntuple_learner: str = "td"  # td | tc (temporal coherence) | btc (TC backward over each finished game)
+    ntuple_tc_float64: bool = False  # keep the TC statistics in float64 (tc, btc)
+    ntuple_restart: int = 0  # restart length L (Matsuzaki, 2017); 0 = off
+    ntuple_init_value: float = 0.0  # optimistic initial value of every afterstate (Guei et al., 2021); 0 = off
+    ntuple_value: str = "afterstate"  # afterstate: V(afterstate) | q: Q(s, a) with one table set per action
+    ntuple_replay: bool = False  # learn from random minibatches (batch_size, replay_capacity, learning_starts, train_every)
+    ntuple_target: bool = False  # bootstrap from a copy of the weights synced every target_update_every updates
+    ntuple_explore: bool = False  # epsilon-greedy moves while training (epsilon_start, epsilon_end, epsilon_decay_steps)
+>>>>>>> main
 
     def validate(self):
         if not 0 <= self.gamma <= 1:
@@ -69,13 +103,67 @@ class Config:
             raise ValueError("reward must be score or merge_bonus")
         if self.symmetry_augment not in {"none", "random", "all"}:
             raise ValueError("symmetry_augment must be none, random, or all")
-        if self.search_depth not in (0, 1) or isinstance(self.search_depth, bool):
-            raise ValueError("search_depth must be 0 or 1")
+        if not self.output_dir:
+            self.output_dir = f"outputs/{self.algorithm}"
+        defaults = {f.name: f.default_factory() if f.default_factory is not MISSING else f.default for f in fields(self)}
+        unused = [f"{name}={getattr(self, name)!r}" for name in self.unused_settings()
+                  if getattr(self, name) != defaults[name]]
+        if unused:
+            raise ValueError(f"algorithm={self.algorithm!r} does not use {', '.join(unused)}; remove them from the config")
+        if self.algorithm == "ntuple":
+            self.validate_ntuple()
         return self
+
+    def unused_settings(self):
+        """Settings the chosen algorithm ignores; validate() requires them to keep their defaults."""
+        if self.algorithm == "ntuple":
+            used = set()
+            if self.ntuple_replay:
+                used |= {"batch_size", "replay_capacity", "learning_starts", "train_every"}
+            if self.ntuple_target:
+                used.add("target_update_every")
+            if self.ntuple_explore:
+                used |= {"epsilon_start", "epsilon_end", "epsilon_decay_steps"}
+            # Actions compare the raw score gain with V, so the reward must be the plain score.
+            return [name for name in TORCH_SETTINGS + ("reward", "reward_scale") if name not in used]
+        unused = [f.name for f in fields(self) if f.name.startswith("ntuple_")]
+        if self.algorithm != "afterstate":
+            unused += ["n_step", "symmetry_augment"]
+        if self.network != "deep_cnn":
+            unused.append("conv_layers")
+        return unused
+
+    def validate_ntuple(self):
+        if self.ntuple_pattern not in NTUPLE_PATTERNS:
+            raise ValueError(f"ntuple_pattern is required, one of {', '.join(NTUPLE_PATTERNS)}")
+        if self.ntuple_learner not in {"td", "tc", "btc"}:
+            raise ValueError("ntuple_learner must be td, tc, or btc")
+        if self.ntuple_value not in {"afterstate", "q"}:
+            raise ValueError("ntuple_value must be afterstate or q")
+        tables = self.ntuple_tables
+        if not isinstance(tables, list) or len(set(tables)) != len(tables) or not set(tables) <= set(NTUPLE_TABLES):
+            raise ValueError(f"ntuple_tables must be a list of distinct names from {', '.join(NTUPLE_TABLES)}")
+        if not isinstance(self.ntuple_restart, int) or isinstance(self.ntuple_restart, bool) or self.ntuple_restart < 0:
+            raise ValueError("ntuple_restart must be a non-negative integer")
+        if self.ntuple_init_value < 0:
+            raise ValueError("ntuple_init_value must be >= 0")
+        rules = [
+            (self.ntuple_redundant and self.ntuple_pattern not in {"4x6", "8x6", "12x6"},
+             "ntuple_redundant needs a 6-tuple pattern (4x6, 8x6, 12x6)"),
+            (self.ntuple_tc_float64 and self.ntuple_learner == "td", "ntuple_tc_float64 needs ntuple_learner tc or btc"),
+            ((self.ntuple_replay or self.ntuple_target) and self.ntuple_learner != "td",
+             "ntuple_replay and ntuple_target work with ntuple_learner='td' only"),
+            (self.ntuple_value == "q" and self.ntuple_learner != "td", "ntuple_value='q' needs ntuple_learner='td'"),
+        ]
+        for broken, message in rules:
+            if broken:
+                raise ValueError(message)
 
     def to_dict(self):
         return asdict(self)
 
 
 def load_config(path):
-    return Config(**json.loads(Path(path).read_text(encoding="utf-8-sig"))).validate()
+    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    data.setdefault("output_dir", f"outputs/{Path(path).stem}")
+    return Config(**data).validate()

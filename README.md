@@ -172,13 +172,20 @@ agents/base_agent.py      Algorithm interface, transitions, checkpoint helpers
 agents/dqn_agent.py        DQN action selection, targets, and loss
 agents/reinforce_agent.py  Complete alternative algorithm
 agents/student_agent.py   Entry point for replacing the entire algorithm
+agents/afterstate_agent.py Afterstate value learning with a neural network (algorithm="afterstate")
+agents/ntuple/            N-tuple networks (algorithm="ntuple"): network.py, agent.py
 agents/registry.py        Algorithm registration and automatic loading
+settings.py               Configuration; options of each algorithm and their validation
+boardops.py               Board operations shared by the agents (moves, exponents, symmetries)
 replay.py                 DQN replay buffer
 train.py                  Shared training loop
 evaluate.py               Shared evaluation and terminal demonstrations
 reporting.py              Statistics and plots
 baselines.py              Random and immediate-score greedy baselines
-tests/test_core.py        Correctness checks
+configs/                  One file per experiment arm; the file name is the model's name
+tools/exp.py              Standard runner for the n-tuple experiment table (EXPERIMENTS.md)
+tools/resume.py           Continue an n-tuple run from a checkpoint
+tests/                    Correctness checks (test_core.py from the template, one file per agent family)
 ```
 
 ## 9. References and Attribution

@@ -1,0 +1,6 @@
+{
+  "algorithm": "dqn",
+  "network": "cnn",
+  "epsilon_decay_steps": 100000,
+  "output_dir": "outputs/dqn_cnn_eps100k"
+}

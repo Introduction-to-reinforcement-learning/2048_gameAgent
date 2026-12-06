@@ -38,7 +38,7 @@ class BoardCNN(nn.Module):
 
 class DeepBoardCNN(nn.Module):
     """Stack of 3x3 same-padding convolutions that keep the 4x4 grid, then a fully connected head.
-    Used by algorithm='afterstate_cnn' as a larger value network; also works as a DQN Q-network."""
+    Used by algorithm='afterstate' as a larger value network; also works as a DQN Q-network."""
     def __init__(self, channels, depth, hidden, layers, output_dim=4):
         super().__init__()
         blocks, in_channels = [], channels

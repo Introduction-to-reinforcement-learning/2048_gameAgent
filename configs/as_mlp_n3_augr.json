@@ -1,0 +1,23 @@
+{
+  "algorithm": "afterstate",
+  "network": "mlp",
+  "encoding": "one_hot",
+  "channels": 18,
+  "conv_depth": 32,
+  "hidden_units": 128,
+  "reward": "score",
+  "reward_scale": 0.001,
+  "gamma": 1.0,
+  "n_step": 3,
+  "symmetry_augment": "random",
+  "learning_rate": 0.0003,
+  "batch_size": 128,
+  "replay_capacity": 200000,
+  "learning_starts": 2000,
+  "train_every": 4,
+  "target_update_every": 1000,
+  "epsilon_start": 0.05,
+  "epsilon_end": 0.0,
+  "epsilon_decay_steps": 100000,
+  "torch_threads": 2
+}

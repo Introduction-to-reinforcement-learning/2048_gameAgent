@@ -1,0 +1,21 @@
+﻿group,run,config,seed,pattern,learner,addon,role,ref_sps_p5m_ryzen_4par,est_steps_150min_M,mem_GB,disk_peak_GB
+A,nt17x4_td0,nt17x4_td0,42,17x4,td,-,core,7509,34~54,0.00,0.05
+A,nt17x4_tc_e100,nt17x4_tc_e100,42,17x4,tc,-,core,6887,31~50,0.01,0.06
+A,nt17x4_btc_e100,nt17x4_btc_e100,42,17x4,btc,-,core,,,0.01,0.06
+A,nt17x4_rp_tg_td0_e2,nt17x4_rp_tg_td0_e2,42,17x4,dqn,-,core,,,0.04,0.05
+A,nt8x6rs_td0_e48,nt8x6rs_td0_e48,42,8x6r,td,-,core,6588,30~47,0.5,5.9
+A,nt8x6rs_tc_e100,nt8x6rs_tc_e100,42,8x6r,tc,-,core,5710,26~41,1.6,7.0
+A,nt8x6rs_btc_e100,nt8x6rs_btc_e100,42,8x6r,btc,-,core,,,1.6,7.0
+A,nt8x6rs_rp_tg_td0_e2,nt8x6rs_rp_tg_td0_e2,42,8x6r,dqn,-,core,,,1.1,5.9
+A,nt12x6rs_td0_e48,nt12x6rs_td0_e48,42,12x6r,td,-,core,6329,28~46,0.8,8.9
+A,nt12x6rs_tc_e100,nt12x6rs_tc_e100,42,12x6r,tc,-,core,5178,23~37,2.4,10.5
+A,nt12x6rs_btc_e100,nt12x6rs_btc_e100,42,12x6r,btc,-,core,,,2.4,10.5
+A,nt12x6rs_rp_tg_td0_e2,nt12x6rs_rp_tg_td0_e2,42,12x6r,dqn,-,core,,,1.6,8.9
+B,nt8x6rs_restart100_td0_e48,nt8x6rs_restart100_td0_e48,42,8x6r,td,restart100,addon: vs nt8x6rs_td0_e48,6633,30~48,0.5,5.9
+B,nt8x6rs_restart100_tc_e100,nt8x6rs_restart100_tc_e100,42,8x6r,tc,restart100,addon: vs nt8x6rs_tc_e100,5748,26~41,1.6,7.0
+B,nt8x6rs_restart100_btc_e100,nt8x6rs_restart100_btc_e100,42,8x6r,btc,restart100,addon: vs nt8x6rs_btc_e100,,,1.6,7.0
+B,nt8x6rs_btc64_e100,nt8x6rs_btc64_e100,42,8x6r,btc,tc_float64,precision control: vs nt8x6rs_btc_e100,,,2.7,8.1
+C,nt12x6rs_restart100_td0_e48,nt12x6rs_restart100_td0_e48,42,12x6r,td,restart100,optional,6290,28~45,0.8,8.9
+C,nt12x6rs_restart100_btc_e100,nt12x6rs_restart100_btc_e100,42,12x6r,btc,restart100,optional,,,2.4,10.5
+C,nt12x6rs_btc64_e100,nt12x6rs_btc64_e100,42,12x6r,btc,tc_float64,optional,,,4.0,12.1
+C,nt8x6rs_btc_e100_s43,nt8x6rs_btc_e100,43,8x6r,btc,seed43,optional: seed spread vs seed 42,,,1.6,7.0

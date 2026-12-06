@@ -3,3 +3,15 @@
 __pycache__/
 *.pyc
 outputs/
+docs/
+
+# results/: standard experiment runs (EXPERIMENTS.md). Only small metric files are committed;
+# checkpoints, logs, images and files with local paths stay on each machine.
+results/_summary/
+results/**/*.pt
+results/**/*.npz
+results/**/*.tmp
+results/**/*.png
+results/**/*.log
+results/**/train_log.txt
+results/**/evaluation_config.json

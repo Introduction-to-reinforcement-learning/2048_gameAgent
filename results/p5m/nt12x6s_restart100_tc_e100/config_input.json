@@ -1,0 +1,13 @@
+{
+  "algorithm": "ntuple",
+  "ntuple_pattern": "12x6",
+  "ntuple_symmetric": true,
+  "ntuple_learner": "tc",
+  "ntuple_restart": 100,
+  "learning_rate": 1.0,
+  "gamma": 1.0,
+  "total_steps": 5000000,
+  "checkpoint_every": 500000,
+  "seed": 42,
+  "output_dir": "results/p5m/nt12x6s_restart100_tc_e100/train"
+}

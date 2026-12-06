@@ -1,0 +1,7 @@
+{
+  "algorithm": "ntuple",
+  "ntuple_pattern": "17x4",
+  "ntuple_restart": 100,
+  "learning_rate": 0.0425,
+  "gamma": 1.0
+}

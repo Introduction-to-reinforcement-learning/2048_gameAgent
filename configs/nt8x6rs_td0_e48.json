@@ -1,0 +1,8 @@
+{
+  "algorithm": "ntuple",
+  "ntuple_pattern": "8x6",
+  "ntuple_symmetric": true,
+  "ntuple_redundant": true,
+  "learning_rate": 0.48,
+  "gamma": 1.0
+}
