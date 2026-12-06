@@ -3,15 +3,16 @@
 Training is step-based as in p5m, so results do not depend on what else runs at the same time. The time axis
 comes from separate solo benchmarks: minutes = integral of 1 / (solo steps per second) over training steps.
 
-    python tools/exp_time.py bench <run>          # solo speed, fresh agent (nothing else may run)
-    python tools/exp_time.py plan                 # step budget per run from the benchmarks -> results/t2h/_plan.csv
-    python tools/exp_time.py run <run>            # train the planned steps, evaluate every checkpoint
-    python tools/exp_time.py bench <run> --late   # solo speed again, from the run's final.pt
-    python tools/exp_time.py table                # time axis, summary table and figures -> results/t2h/_summary/
-    python tools/exp_time.py status
-    python tools/exp_time.py run <run> --test     # tiny trial into outputs/exp_time_test/ (allows uncommitted code)
+    python time_difference_task/exp_time.py bench <run>          # solo speed, fresh agent (nothing else may run)
+    python time_difference_task/exp_time.py plan                 # step budget per run -> results/t2h/_plan.csv
+    python time_difference_task/exp_time.py run <run>            # train the planned steps, evaluate every checkpoint
+    python time_difference_task/exp_time.py bench <run> --late   # solo speed again, from the run's final.pt
+    python time_difference_task/exp_time.py table                # time axis, table and figures -> results/t2h/_summary/
+    python time_difference_task/exp_time.py status
+    python time_difference_task/exp_time.py run <run> --test     # tiny trial into outputs/exp_time_test/
 
-<run> is a row of experiments/time_plan.csv (columns run, config, seed); one config may appear with several seeds.
+<run> is a row of time_plan.csv beside this file (columns run, config, seed); one config may appear with several
+seeds. This file must sit one folder below the repository root (time_difference_task/ or tools/).
 """
 import argparse
 import csv
@@ -37,7 +38,7 @@ import exp  # noqa: E402  (git, evaluate, real_game_ends)
 PROTOCOL = {"protocol": "t2h", "budget_min": 120, "interval_min": 15, "margin_intervals": 2, "eval_episodes": 100,
             "eval_seed": 2026, "eval_max_steps": 100_000}
 OUT = ROOT / "results" / PROTOCOL["protocol"]
-PLAN = ROOT / "experiments" / "time_plan.csv"
+PLAN = Path(__file__).resolve().parent / "time_plan.csv"
 LOCKS = ROOT / "outputs" / "exp_time" / "locks"  # outputs/ is not committed
 BENCH_FIELDS = ["run", "config", "seed", "phase", "at_step", "repeat", "sps", "warmup_s", "measure_s", "cpu",
                 "platform", "commit", "dirty", "time"]
@@ -205,7 +206,7 @@ def cmd_plan(args):
             continue
         sps = bench.get(name, {}).get(("start", 0))
         if sps is None:
-            print(f"{name}: no start benchmark yet (python tools/exp_time.py bench {name})")
+            print(f"{name}: no start benchmark yet (python time_difference_task/exp_time.py bench {name})")
             continue
         # Checkpoints a little closer than the interval (0.9x) so that every reported minute lies between two
         # checkpoints even when the late solo speed turns out lower than the start speed.
@@ -302,7 +303,7 @@ def cmd_run(args):
         writer.writerows(rows)
     for path in train_dir.glob("step_*.pt"):  # final.pt stays for bench --late
         path.unlink()
-    print(f"[{args.run}] done: final mean {rows[-1]['mean']:,.0f}. Next: python tools/exp_time.py bench {args.run} --late"
+    print(f"[{args.run}] done: final mean {rows[-1]['mean']:,.0f}. Next: python time_difference_task/exp_time.py bench {args.run} --late"
           + ("" if args.test else f" (when no training runs). Commit with: git add {run_dir.relative_to(ROOT).as_posix()}"))
 
 

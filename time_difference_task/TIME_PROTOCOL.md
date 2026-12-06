@@ -1,4 +1,4 @@
-# 시간 기준 실험 t2h — 설계안 v2 (방식 C, 2026-12-06)
+# 시간 기준 실험 t2h — 설계안 v3 (방식 C, 2026-12-06)
 
 n-tuple 계열이 **같은 학습 시간** 안에 몇 step까지 가고 어느 성능에 닿는지 비교합니다. p5m(5M step 고정)과 짝을 이루는 실험입니다.
 
@@ -8,7 +8,11 @@ n-tuple 계열이 **같은 학습 시간** 안에 몇 step까지 가고 어느 �
 - **방식 C:** 학습은 p5m처럼 step 기준으로 하고, 시간은 따로 잰 단독 실행 속도로 환산합니다.
   - 학습 결과는 몇 개를 동시에 돌려도 같습니다(seed 고정).
   - 그래서 동시 실행 여부는 총 소요 시간에만 영향을 주고, 비교의 공정성에는 영향을 주지 않습니다.
-- 도구: `tools/exp_time.py` (새 파일). `train.py`, `exp.py`, 기존 config는 한 줄도 바꾸지 않습니다.
+- 도구: `time_difference_task/exp_time.py` (새 파일). `train.py`, `exp.py`, 기존 config는 한 줄도 바꾸지 않습니다.
+  - 설정표는 같은 폴더의 `time_difference_task/time_plan.csv`를 읽습니다.
+- **기준 코드는 최신 main(40d34dc 이후)입니다.**
+  - main에 타일 상한 수정(40d34dc)이 들어갔습니다.
+  - HyeongWoo 브랜치(78801fe)는 settings.py와 agents/registry.py에 충돌 표시가 남아 있어 실행되지 않습니다.
 
 ---
 
@@ -18,7 +22,7 @@ n-tuple 계열이 **같은 학습 시간** 안에 몇 step까지 가고 어느 �
 
 | # | 문제 | 재현 결과 | t2h(2시간) 영향 | 고점 장기 학습 영향 |
 |---|---|---|---|---|
-| 1 | **타일 상한 32768** — `act()`가 4방향 afterstate를 모두 색인하므로, 32768 두 개가 붙어 있기만 해도(합치는 수를 고르지 않아도) `ValueError`로 학습·평가가 죽습니다 | 32768+32768 보드 → `ValueError: Tile exceeds the n-tuple range (2^15)` | 사실상 없음. p5m 최고 타일이 8192이고, 2시간 안에 32768 두 개가 동시에 나올 가능성은 낮습니다 | 수십 시간 학습이나 expectimax 평가에서는 생길 수 있습니다 |
+| 1 | **타일 상한 32768** — `act()`가 4방향 afterstate를 모두 색인하므로, 32768 두 개가 붙어 있기만 해도(합치는 수를 고르지 않아도) `ValueError`로 학습·평가가 죽었습니다 | 당시 코드에서 32768+32768 보드 → `ValueError`. **main 40d34dc(12-05)에서 팀원이 수정함**: 65536 이상은 32768로 읽고 계속 진행 | 없음 (최신 main 기준) | 수정됨. 단 65536 이상을 구분하지 못하므로 그 이상 고점에서는 가치 추정이 부정확합니다 |
 | 2 | **평가 이동 수 상한 20,000** — 넘긴 판은 통계에서 빠집니다. 32768에 닿는 판은 타일 합만 따져도 대략 15,000수 이상이라, 가장 잘 한 판부터 빠집니다 | 코드로 확인함. p5m 20개에서 잘린 판은 0개 | 낮음. 그래도 t2h는 상한을 100,000으로 올리고 잘린 판 수를 표에 적습니다 | 큼. 평균을 아래로 깎습니다 |
 | 3 | **TC 통계 float32** — 자주 쓰이는 가중치의 A = Σ\|δ\|가 2^24를 넘으면 1보다 작은 오차가 더해지지 않습니다 | 8x6rs tc를 **14만 step만 돌려도 최댓값 A = 2.0e7 (> 2^24)**, 1e6 초과 가중치 41개 | 있음(크기는 모름). 2시간이면 수천만 step이라 A가 1e9 근처까지 갈 수 있습니다 | 큼 |
 | 4 | **`load()`가 구조를 확인하지 않음** — 크기나 config가 달라도 오류 없이 읽습니다 | ① 17x4 체크포인트를 8x6 에이전트가 **조용히 읽고**, 첫 `act()`에서 `IndexError` ② `symmetric=True`로 학습한 8x6을 `symmetric=False` 에이전트가 읽으면(크기가 같음) **오류 없이 평가까지 돌고 1380·592점** | 없음. t2h는 이어 학습을 쓰지 않습니다 | resume.py로 이어 학습할 때 위험합니다 |
@@ -72,7 +76,7 @@ n-tuple 계열이 **같은 학습 시간** 안에 몇 step까지 가고 어느 �
   - 결과는 같고, RAM과 디스크만 제약입니다.
   - 망을 섞어서 돌리세요. 예: 12x6 하나 + 17x4 셋. 12x6 넷을 한꺼번에 돌리면 디스크가 약 39 GB 필요합니다.
 
-## 4. 설정표 — `experiments/time_plan.csv`
+## 4. 설정표 — `time_difference_task/time_plan.csv`
 
 도구는 `group, run, config, seed` 칸만 읽고, 나머지 칸은 참고용입니다. 모든 config는 이미 `configs/`에 있습니다.
 
@@ -87,8 +91,11 @@ n-tuple 계열이 **같은 학습 시간** 안에 몇 step까지 가고 어느 �
 
 참고 칸:
 
-- `ref_sps_p5m_ryzen_4par`: 팀원 Ryzen에서 4개 동시로 잰 값. 이 PC 값이 아닙니다.
-- `est_steps_150min_M`: 위 값의 0.5~0.8배로 이 PC를 추정한 것. 근거가 약합니다.
+- `ref_sps_p5m`, `ref_machine`: p5m `meta.json`의 속도와 그 기계. 이 PC 값이 아닙니다.
+  - td·tc는 Ryzen 7000 데스크톱(4개 동시)
+  - btc·dqn은 Intel Haswell(Family 6 Model 60) 기계로, 동시 실행 수를 모릅니다
+  - 두 기계의 값을 서로 비교하면 안 됩니다
+- `est_steps_150min_M`: Ryzen 값의 0.5~0.8배로 이 PC를 추정한 것. 근거가 약하고, Haswell 행은 비워 뒀습니다.
 - `mem_GB`: 학습 프로세스 하나의 메모리.
 - `disk_peak_GB`: 체크포인트 11개 + TC 통계 기준. 평가 전까지 이만큼 쌓입니다.
 
@@ -114,29 +121,30 @@ n-tuple 계열이 **같은 학습 시간** 안에 몇 step까지 가고 어느 �
 
 ```bash
 # 0) 준비: 도구와 설정표를 사람이 직접 커밋 (AI는 실행하지 않음)
-git add tools/exp_time.py experiments/time_plan.csv
-git commit -m "Add time-budget runner (t2h) and its plan"
+# (최신 main에서 만든 브랜치 위에서) 도구와 설정표를 사람이 직접 커밋
+git add time_difference_task
+git commit -m "t2h: time-budget runner, plan and protocol"
 
 # 1) 시작 속도 측정 — 반드시 혼자, 전원 연결, 다른 프로그램 종료. run 하나에 약 5분 30초
-for r in $(tail -n +2 experiments/time_plan.csv | cut -d, -f2); do
-  python tools/exp_time.py bench "$r" || break
+for r in $(tail -n +2 time_difference_task/time_plan.csv | cut -d, -f2); do
+  python time_difference_task/exp_time.py bench "$r" || break
 done
-python tools/exp_time.py plan          # step 예산 확인
+python time_difference_task/exp_time.py plan          # step 예산 확인
 
 # 2) 학습 — 여러 개를 동시에 (터미널마다 하나씩, 또는 &). RAM·디스크에 맞춰 망을 섞어서
-python tools/exp_time.py run nt12x6rs_tc_e100 &
-python tools/exp_time.py run nt17x4_td0 &
-python tools/exp_time.py run nt17x4_tc_e100 &
+python time_difference_task/exp_time.py run nt12x6rs_tc_e100 &
+python time_difference_task/exp_time.py run nt17x4_td0 &
+python time_difference_task/exp_time.py run nt17x4_tc_e100 &
 wait
-python tools/exp_time.py status        # 남은 것 확인
+python time_difference_task/exp_time.py status        # 남은 것 확인
 
 # 3) 학습이 모두 끝난 뒤, 늦은 속도 측정 — 다시 혼자
-for r in $(tail -n +2 experiments/time_plan.csv | cut -d, -f2); do
-  [ -f "results/t2h/$r/curve.csv" ] && python tools/exp_time.py bench "$r" --late
+for r in $(tail -n +2 time_difference_task/time_plan.csv | cut -d, -f2); do
+  [ -f "results/t2h/$r/curve.csv" ] && python time_difference_task/exp_time.py bench "$r" --late
 done
 
 # 4) 표와 그림
-python tools/exp_time.py table
+python time_difference_task/exp_time.py table
 git add results/t2h                    # 사람이 직접 커밋
 ```
 
@@ -174,7 +182,7 @@ git add results/t2h                    # 사람이 직접 커밋
 - 코드 수정이 남아 있으면 `bench`·`run`이 거부됨
 - `results/` 아래 결과 파일 변경은 막지 않음
 - 시간 환산 적분: 일정 속도 → 정확히 120분, 선형 감속 → 해석해와 일치
-- 기존 단위 테스트 47개 통과
+- 기존 단위 테스트 통과 (최신 main 40d34dc 위에 이 폴더를 얹은 상태로 다시 확인)
 
 **검증 못 함:**
 
