@@ -14,7 +14,7 @@ n-tuple 계열 실험을 팀원이 같은 방식으로 돌리고 결과를 모�
 | 체크포인트 | 0.5M마다, 평가 뒤 자동 삭제 | 25M마다, 지우지 않음 |
 | 평가 | 체크포인트마다 100판 | 100판, 학습한 정책(1-ply)과 2-ply expectimax |
 | 도구 | `tools/exp.py` | `train.py`, `tools/resume.py`, `tools/search_eval.py` |
-| 결과 폴더 | `results/p5m/<설정 이름>/` | `results/long500m/` |
+| 결과 폴더 | `results/p5m/<설정 이름>/` (main) | `results/long500m/` (실행 담당자의 브랜치) |
 
 ---
 
@@ -230,6 +230,8 @@ git push
 
 ### B1. 설정과 체크포인트
 
+- 결과는 main이 아니라 **실행 담당자의 브랜치**에 커밋합니다
+  - 학습·평가 코드는 main과 같아야 합니다. 결과를 main의 코드로 다시 확인하고 A와 비교하기 위해서입니다 (B2)
 - 설정: `nt12x6rs_restart100_btc_e100` (A의 최고 칸), 0~500M, 학습 시드 42, **체크포인트 25M마다**
   - 체크포인트 20개 약 16 GB + `tc_state.npz` 1.6 GB
 - **중간 체크포인트는 지우지 않습니다**
@@ -239,12 +241,23 @@ git push
 
 ### B2. 시작 (Git Bash, 저장소 폴더에서)
 
+- main 최신 코드에서 장기 실행용 브랜치를 새로 만들어 시작하는 것을 권합니다
+
 ```bash
-git pull && git status --short          # 비어 있어야 함 (3절)
+git fetch origin
+git checkout -b long500m origin/main    # 브랜치 이름은 자유. main 최신 코드에서 시작
+git status --short                      # 비어 있어야 함 (3절)
 mkdir -p outputs/long
 .venv/Scripts/python.exe -c "import json; c = json.load(open('configs/nt12x6rs_restart100_btc_e100.json')); c.update(total_steps=500_000_000, checkpoint_every=25_000_000, seed=42); json.dump(c, open('outputs/long/run500m.json', 'w'), indent=2)"
 git rev-parse --short HEAD > outputs/long/commit.txt
 nohup .venv/Scripts/python.exe train.py --config outputs/long/run500m.json --output outputs/long/run500m < /dev/null > outputs/long/run500m.log 2>&1 & disown
+```
+
+- 기존 개인 브랜치를 쓰려면, 먼저 main을 병합하고 코드가 main과 같은지 확인한 뒤 시작합니다
+
+```bash
+git fetch origin && git merge origin/main
+git diff --stat origin/main -- agents boardops.py env.py settings.py train.py evaluate.py tools   # 아무것도 안 나와야 함
 ```
 
 ### B3. 중간에 멈췄을 때
@@ -294,7 +307,7 @@ mkdir -p results/long500m && cp -r outputs/long/run500m_eval/* results/long500m/
 cp outputs/long/commit.txt outputs/long/run500m/config.json outputs/long/run500m/run_info.json results/long500m/
 git add results/long500m
 git commit -m "result: 500M 1-ply and 2-ply evaluations"
-git push
+git push -u origin long500m     # B2에서 만든 브랜치. 처음 한 번만 -u, 이후에는 git push
 ```
 
 ### B6. 시간 (어림)
