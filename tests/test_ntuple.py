@@ -417,6 +417,44 @@ class LearningTests(unittest.TestCase):
                 self.assertGreaterEqual(seen, 65536)
                 self.assertTrue(np.all(np.isfinite(agent.network.lut)))
 
+    def test_expectimax_matches_manual_expectation(self):
+        # 2-ply: my move -> every spawn (2: 0.9, 4: 0.1, empty cells equally likely) -> my best move -> V.
+        agent = random_agent(seed=6)
+        rng = np.random.default_rng(10)
+        boards = [rng.choice([0, 0, 2, 4, 8, 16, 32], size=(4, 4)) for _ in range(6)]
+        boards.append(np.array([[32768, 32768, 16384, 2], [8192, 4096, 2048, 4], [2, 4, 8, 16], [4, 2, 0, 2]]))
+        # every spawn after every legal move leaves no legal move: all children are worth 0
+        boards.append(np.array([[256, 32, 128, 16], [512, 64, 1024, 512], [256, 16, 512, 8], [0, 64, 1024, 16]]))
+        for board in boards:
+            mask = legal_action_mask(board)
+            if not mask.any():
+                continue
+            legal = np.flatnonzero(mask)
+            expected = []
+            for a in legal:
+                after, gain, _ = move_board(board, a)
+                empty = list(zip(*np.nonzero(after == 0)))
+                total = 0.0
+                for r, c in empty:
+                    for tile, p in ((2, 0.9), (4, 0.1)):
+                        child = after.copy()
+                        child[r, c] = tile
+                        moves = [move_board(child, b)[1] + agent.network.value(move_board(child, b)[0])
+                                 for b in np.flatnonzero(legal_action_mask(child))]
+                        total += p / len(empty) * (max(moves) if moves else 0.0)
+                expected.append(gain + total)
+            agent.search_depth = 1
+            np.testing.assert_allclose(agent.expectimax_scores(agent.network.exponents(board), legal), expected, rtol=1e-6)
+            self.assertEqual(agent.act(board, mask).action, legal[int(np.argmax(expected))])
+            # Training always acts 1-ply, whatever search_depth says.
+            searched = agent.act(board, mask, training=True).action
+            agent.search_depth = 0
+            self.assertEqual(searched, agent.act(board, mask, training=True).action)
+        q_agent = random_agent(ntuple_value="q")
+        q_agent.search_depth = 1
+        with self.assertRaises(ValueError):
+            q_agent.act(boards[0], legal_action_mask(boards[0]))
+
     def test_act_is_legal_and_checkpoint_roundtrip(self):
         agent = random_agent()
         rng = np.random.default_rng(1)

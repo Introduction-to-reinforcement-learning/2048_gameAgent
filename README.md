@@ -185,6 +185,7 @@ baselines.py              Random and immediate-score greedy baselines
 configs/                  One file per experiment arm; the file name is the model's name
 tools/exp.py              Standard runner for the n-tuple experiment table (EXPERIMENTS.md)
 tools/resume.py           Continue an n-tuple run from a checkpoint
+tools/search_eval.py      Evaluate n-tuple checkpoints 1-ply or with 2-ply expectimax (long runs)
 tests/                    Correctness checks (test_core.py from the template, one file per agent family)
 ```
 

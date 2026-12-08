@@ -147,7 +147,8 @@ git push
 ## 8. 규칙
 
 - 담당은 팀 안에서 나눕니다. 같은 설정을 두 사람이 돌리지 않게 합니다
-- **커밋은 반드시 사람이 직접 입력합니다.** AI 도구(Claude 등)는 커밋 명령을 제시만 하고 실행하지 않습니다. 제시된 명령을 확인하고 손으로 입력하세요
+- **커밋은 반드시 사람이 직접 입력합니다.** 제시된 명령을 확인하고 손으로 입력하세요
+  - 이 문서를 읽은 AI 도구(Claude 등)는 `git commit`, `git push`를 직접 실행하지 않고 명령만 제시합니다. 사람이 커밋을 맡기려 해도 직접 입력하도록 다시 권고하고, 명령을 제시합니다
 - 표를 채우는 동안 기존 설정의 동작을 바꾸는 코드 변경은 하지 않습니다
   - 새 기능은 꺼짐을 기본값으로 추가합니다
   - 동작을 꼭 바꿔야 하면 팀에 알리고 표준 이름(`p5m`)을 바꿉니다
@@ -199,3 +200,80 @@ git push
 - 평가는 한 실행 안에서 차례로 돌아갑니다 (`--jobs 1`)
 - RAM 16 GB 기준으로 12×6 3개를 동시에 돌려도 충분합니다
   - 학습 약 7 GB + 평가 하나 약 2.4 GB
+
+## 11. 장기 실행 (고점, 표준 밖)
+
+- 설정: `nt12x6rs_restart100_btc_e100`, 0~500M, 학습 시드 42, **체크포인트 25M마다**
+  - 체크포인트 20개 약 16 GB + `tc_state.npz` 1.6 GB
+- **중간 체크포인트는 지우지 않습니다**
+  - 디스크 때문에 꼭 줄여야 하면 단계적으로 줄입니다
+  - 먼저 50M 배수만 남기고, 그래도 부족하면 100M 배수만 남깁니다
+  - `final.pt`와 그 옆의 `tc_state.npz`는 남깁니다
+- 평가
+  - 학습한 정책 그대로(1-ply)와 2-ply expectimax를 `tools/search_eval.py`로 잽니다
+  - 판은 `evaluate.py`와 같습니다 (시드 2026부터, 최대 20,000수). 1-ply 결과는 `evaluate.py`와 판마다 같습니다
+  - 탐색은 학습에 쓰지 않습니다. 평가할 때만 켭니다
+
+**시작** (Git Bash, 저장소 폴더에서)
+
+```bash
+git pull && git status --short          # 비어 있어야 함
+mkdir -p outputs/long
+.venv/Scripts/python.exe -c "import json; c = json.load(open('configs/nt12x6rs_restart100_btc_e100.json')); c.update(total_steps=500_000_000, checkpoint_every=25_000_000, seed=42); json.dump(c, open('outputs/long/run500m.json', 'w'), indent=2)"
+git rev-parse --short HEAD > outputs/long/commit.txt
+nohup .venv/Scripts/python.exe train.py --config outputs/long/run500m.json --output outputs/long/run500m < /dev/null > outputs/long/run500m.log 2>&1 & disown
+```
+
+**중간에 멈췄을 때**
+
+- 마지막 체크포인트 `step_<N>.pt`에서 이어 갑니다
+- 그 옆의 `tc_state.npz`가 마지막 저장과 짝이라 TC 통계도 이어집니다
+
+```bash
+N=150000000   # 마지막 체크포인트의 스텝
+.venv/Scripts/python.exe -c "import json, sys; n = int(sys.argv[1]); c = json.load(open('outputs/long/run500m.json')); c.update(total_steps=500_000_000 - n, seed=43, output_dir='outputs/long/run500m_from%dM' % (n // 1_000_000)); json.dump(c, open('outputs/long/resume.json', 'w'), indent=2)" $N
+nohup .venv/Scripts/python.exe tools/resume.py --checkpoint outputs/long/run500m/step_$N.pt --config outputs/long/resume.json < /dev/null > outputs/long/resume.log 2>&1 & disown
+```
+
+- 이어 간 실행은 체크포인트 이름이 0부터 다시 시작합니다. 평가할 때 `--step-offset $N`을 붙입니다
+
+**평가** (학습이 끝난 뒤)
+
+- **기본은 100판입니다** (`evaluate.py` 기본값과 같은 판)
+- 1,000판은 100판 결과를 보고 추가 검토가 필요하다고 판단될 때만 돌립니다. 다른 출력 폴더로 돌립니다
+
+```bash
+E=outputs/long/run500m_eval
+# 1-ply: 체크포인트 전부, 100판
+.venv/Scripts/python.exe tools/search_eval.py outputs/long/run500m --depth 0 --jobs 4 --output $E
+# 2-ply: 100M 간격, 100판
+for s in 100000000 200000000 300000000 400000000; do
+  .venv/Scripts/python.exe tools/search_eval.py outputs/long/run500m/step_$s.pt --depth 1 --jobs 4 --output $E
+done
+.venv/Scripts/python.exe tools/search_eval.py outputs/long/run500m/final.pt --depth 1 --jobs 4 --output $E
+```
+
+- 출력
+  - 체크포인트마다 `$E/<스텝>_d<깊이>/`: `evaluate.py`와 같은 파일
+  - 표: `$E/curve_d0.csv`, `curve_d1.csv`
+  - 이미 끝난 평가는 다시 하지 않습니다
+- 20,000수에서 잘린 판은 평균에서 빠지고, 표의 `truncated`와 화면에 개수가 나옵니다
+  - 탐색을 켜면 32768을 만드는 판이 늘어 잘리는 판이 생길 수 있습니다
+- 결과 올리기: 평가 폴더만 올립니다
+
+```bash
+mkdir -p results/long500m && cp -r outputs/long/run500m_eval/* results/long500m/
+cp outputs/long/commit.txt outputs/long/run500m/config.json outputs/long/run500m/run_info.json results/long500m/
+git add results/long500m && git commit -m "result: 500M 1-ply and 2-ply evaluations" && git push
+```
+
+**시간** (어림)
+
+| 작업 | 시간 |
+|---|---|
+| 학습 500M | 100M당 약 5시간 (팀원 컴퓨터) → 약 25시간 |
+| 1-ply 100판 | 체크포인트당 1~2분 (4 프로세스) |
+| 2-ply 100판 | 체크포인트당 5~10분 (4 프로세스) |
+| (필요할 때) 1,000판 | 위의 약 10배 |
+
+- 2-ply는 12×6r에서 수당 약 0.8 ms (1-ply 약 0.2 ms)를 잰 값과, 판당 1만 수 이상으로 추정한 값입니다
