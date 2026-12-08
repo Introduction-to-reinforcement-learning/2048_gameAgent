@@ -1,11 +1,26 @@
-# n-tuple 5M 실험 표준
+# n-tuple 실험 안내
 
-n-tuple 계열의 개선·조합 표를 팀원이 나눠 채우기 위한 규칙입니다. 모든 실행은 아래 표준을 그대로 따릅니다.
+n-tuple 계열 실험을 팀원이 같은 방식으로 돌리고 결과를 모으기 위한 문서입니다. 실험은 두 가지입니다.
 
-- 범위: n-tuple 계열, 5M 규모
-- 별도 실험(이 표준 밖): DQN·CNN 등 학습 시간이 긴 모델과의 비교 (학습 시간 대비 성능, 학습 시간 대비 도달 스텝)
+- 공통 사항(환경, 설정 파일, 규칙, 결과 올리기, 해석)은 1~5절에 한 번만 적습니다
+- 실험별 표준은 A, B에 둡니다
+- 이 문서 밖의 별도 실험: DQN·CNN 등 학습 시간이 긴 모델과의 비교 (학습 시간 대비 성능, 학습 시간 대비 도달 스텝)
 
-## 1. 환경
+| | A. 5M 조합 표 (`p5m`) | B. 고점 장기 실행 |
+|---|---|---|
+| 목적 | 개선 기법 × 학습 방식의 빈칸을 체계적으로 채움 | 최고 설정의 최고점과, 탐색을 쓰면 얼마나 오르는지 |
+| 규모 | 40칸 × 5M | 1개 × 500M |
+| 학습 시드 | 42 | 42 |
+| 체크포인트 | 0.5M마다, 평가 뒤 자동 삭제 | 25M마다, 지우지 않음 |
+| 평가 | 체크포인트마다 100판 | 100판, 학습한 정책(1-ply)과 2-ply expectimax |
+| 도구 | `tools/exp.py` | `train.py`, `tools/resume.py`, `tools/search_eval.py` |
+| 결과 폴더 | `results/p5m/<설정 이름>/` | `results/long500m/` |
+
+---
+
+## 공통
+
+### 1. 환경
 
 ```bash
 python -m venv .venv
@@ -15,18 +30,10 @@ python -m venv .venv
 
 - Python 3.12, `requirements-tested.txt`의 버전 (numpy 2.5.4, torch 2.14.1 CPU, matplotlib 3.11.2)
 
-## 2. 표준 (고정)
-
-| 항목 | 값 |
-|---|---|
-| 학습 | 5M 스텝, 학습 시드 42, 체크포인트 0.5M마다 |
-| 평가 | 체크포인트마다 `evaluate.py` 기본값 (평가 시드 2026, 100판, 최대 20,000수) |
-| 표의 점수 | 5M 체크포인트의 평균 점수 |
-
-## 3. 설정 파일 (실험군)
+### 2. 설정 파일 (실험군)
 
 - **설정 파일 하나 = 실험군 하나.** 파일 이름(`configs/<이름>.json`)이 모델의 이름입니다
-- **기본값과 다른 값만 적습니다.** 학습 길이·시드·출력 폴더는 적지 않습니다 (표준과 도구가 정함)
+- **기본값과 다른 값만 적습니다.** 학습 길이·시드·출력 폴더는 적지 않습니다 (실험 표준과 도구가 정함)
 - 알고리즘이 쓰지 않는 항목을 적거나, 함께 쓸 수 없는 조합을 적으면 읽을 때 오류가 납니다 (`settings.py`)
 
 ```json
@@ -54,10 +61,54 @@ python -m venv .venv
 
 - 이름 규칙: `nt{패턴}{r}{s}[_{표}][_q][_rp][_tg][_ex][_restart{L}][_o{초기값/1000}k]_{td0|tc|btc}[64][_e{learning_rate×100}]`
   - 예: `nt8x6rs_restart100_btc_e100`, `nt17x4_q_rp_tg_td0_e1`
+  - 조각: `r` 작은 tuple, `s` 대칭 공유, `q` Q 모드, `rp` replay, `tg` target, `ex` 탐색, `restart100` restart L = 100, `td0`·`tc`·`btc` 학습 방식
 
-## 4. 조합 표 (`experiments/plan.csv`, 40칸)
+### 3. 규칙
 
-- 표의 한 줄 = 설정 파일 하나. `tools/exp.py configs`가 표에서 설정 파일을 만들고, 이미 있는 파일은 표와 같은지 확인합니다
+- 담당은 팀 안에서 나눕니다. 같은 설정을 두 사람이 돌리지 않게 합니다
+- **커밋은 반드시 사람이 직접 입력합니다.** 제시된 명령을 확인하고 손으로 입력하세요
+  - 이 문서를 읽은 AI 도구(Claude 등)는 `git commit`, `git push`를 직접 실행하지 않고 명령만 제시합니다. 사람이 커밋을 맡기려 해도 직접 입력하도록 다시 권고하고, 명령을 제시합니다
+- 커밋하지 않은 코드 변경이 있는 상태에서는 실험을 시작하지 않습니다. 결과에 정확한 커밋을 남기기 위해서입니다
+- 실험이 진행되는 동안(A의 표를 채우는 동안, B가 도는 동안) 기존 설정의 동작을 바꾸는 코드 변경은 하지 않습니다
+  - 새 기능은 꺼짐을 기본값으로 추가합니다
+  - 동작을 꼭 바꿔야 하면 팀에 알리고 표준 이름(예: `p5m`)을 바꿉니다
+- 통합(커밋 `f77e5fa`) 이전의 n-tuple 체크포인트는 지금 코드로 읽히지 않습니다
+
+### 4. 결과 올리기
+
+- 결과는 `results/` 아래에 올립니다. 실행에 필요한 파일이 모두 생기지만, `.gitignore`가 지표 파일만 올라가게 걸러 줍니다
+  - 올라가지 않는 것: 체크포인트(`*.pt`), `tc_state.npz`, 그림(`*.png`), 로그, 컴퓨터의 절대 경로가 든 `evaluation_config.json`
+  - 체크포인트는 각자 컴퓨터에 남깁니다
+- 여러 결과를 모아 한 번에 커밋해도 됩니다
+- 올리는 명령은 A6, B5절에 있습니다
+
+### 5. 해석할 때 주의
+
+- 100판 평가 하나의 표준오차는 평균의 약 3~4%입니다
+- 학습 시드가 하나라 시드에 따른 차이(약 6~9%)가 점수에 섞여 있습니다
+  - 그래서 칸 하나끼리 비교할 때 **15% 미만의 차이는 판정을 보류**합니다
+  - 다중 시드 평가는 지금은 하지 않습니다
+- 다른 CPU에서 돌린 결과는 float 연산 순서 차이로 비트 단위까지 같지 않을 수 있습니다 (`meta.json`의 CPU 기록). 크기는 시드 차이보다 작습니다
+- 평가는 한 판에 최대 20,000수입니다 (`evaluate.py` 기본값)
+  - 잘린 판은 평균에서 빠지고 개수가 따로 나옵니다
+  - 점수가 높을수록(32768 근처) 잘리는 판이 생길 수 있으니 개수를 함께 봅니다
+
+---
+
+## A. 5M 조합 표 (`p5m`)
+
+### A1. 표준 (고정)
+
+| 항목 | 값 |
+|---|---|
+| 학습 | 5M 스텝, 학습 시드 42, 체크포인트 0.5M마다 |
+| 평가 | 체크포인트마다 `evaluate.py` 기본값 (평가 시드 2026, 100판, 최대 20,000수) |
+| 표의 점수 | 5M 체크포인트의 평균 점수 |
+
+### A2. 조합 표 (`experiments/plan.csv`, 40칸)
+
+- 표의 한 줄 = 설정 파일 하나
+  - `tools/exp.py configs`가 표에서 설정 파일을 만들고, 이미 있는 파일은 표와 같은지 확인합니다
 - `tools/exp.py status`: 결과가 있는 칸과 아직 돌리지 않은 칸
 
 **패턴 (3종)**
@@ -96,47 +147,21 @@ python -m venv .venv
 | | dqn | `nt8x6s_rp_tg_td0_e2` | `nt8x6rs_rp_tg_td0_e2` | `nt8x6s_rp_tg_restart100_td0_e2` | `nt8x6rs_rp_tg_restart100_td0_e2` |
 | 12x6 | td·tc·btc·dqn | 8x6 줄의 `8x6`을 `12x6`으로 | | | |
 
-- 이름의 조각: `r` 작은 tuple, `s` 대칭 공유, `rp` replay, `tg` target, `restart100` restart L = 100, `td0`·`tc`·`btc` 학습 방식
 - dqn 칸은 가치 표 + target 사본 + replay라, 메모리가 같은 망의 tc·btc(가치 표 + TC 통계 2개)와 비슷하거나 약간 적습니다
 
-## 5. 실행
+### A3. 실행
 
 ```bash
 git pull
 .venv/Scripts/python.exe tools/exp.py run <설정 이름>      # configs/<설정 이름>.json
 ```
 
-- 커밋하지 않은 코드 변경이 있으면 실행하지 않습니다. 결과에 정확한 커밋을 남기기 위해서입니다
+- 커밋하지 않은 코드 변경이 있으면 도구가 실행을 거부합니다 (3절)
 - 한 컴퓨터에서 여러 개를 동시에 돌려도 됩니다. 결과는 같고 속도만 달라집니다
 - 중간에 멈췄으면 `results/p5m/<설정 이름>/`을 지우고 다시 실행합니다
 - 시험 삼아 짧게 돌려 보기: `tools/exp.py run <설정 이름> --test` (2만 스텝, 결과는 `outputs/exp_test/`)
 
-## 6. 결과 올리기
-
-```bash
-git add results/p5m/<설정 이름>
-git commit -m "result: <설정 이름>"
-git push
-```
-
-- 여러 결과를 모아 한 번에 커밋해도 됩니다
-
-```bash
-git add results/p5m/<설정 1> results/p5m/<설정 2>
-git commit -m "result: <설정 1>, <설정 2>"
-git push
-```
-
-- `results/p5m/<설정 이름>/`에는 실행에 필요한 파일이 모두 생깁니다. `.gitignore`가 지표 파일만 올라가게 걸러 줍니다
-
-| 올라가는 것 (지표) | 올라가지 않는 것 (각자 컴퓨터에 남김) |
-|---|---|
-| `curve.csv`: 0.5M마다 평균·중앙값·도달률 | `train/final.pt`, `train/tc_state.npz` (진단용으로 보관) |
-| `eval/step_*/`: 체크포인트별 판 단위 결과와 요약 | 그림(`*.png`), 로그(`train_log.txt`, `*.log`) |
-| `train/train_episodes.csv`, `train_updates.csv`: 학습 판 기록 | `evaluation_config.json` (컴퓨터의 절대 경로 포함) |
-| `meta.json`: 커밋, 버전, CPU, 스텝/초, 시각 | 중간 체크포인트 (평가 뒤 자동 삭제) |
-
-## 7. 모아 보기
+### A4. 모아 보기
 
 ```bash
 .venv/Scripts/python.exe tools/exp.py table     # results/_summary/ 에 table.md, table.csv, curves.png
@@ -144,24 +169,7 @@ git push
 
 - 표와 그림은 각자 만들어 봅니다. 여러 명이 고치는 파일을 만들지 않으려고 git에 올리지 않습니다
 
-## 8. 규칙
-
-- 담당은 팀 안에서 나눕니다. 같은 설정을 두 사람이 돌리지 않게 합니다
-- **커밋은 반드시 사람이 직접 입력합니다.** 제시된 명령을 확인하고 손으로 입력하세요
-  - 이 문서를 읽은 AI 도구(Claude 등)는 `git commit`, `git push`를 직접 실행하지 않고 명령만 제시합니다. 사람이 커밋을 맡기려 해도 직접 입력하도록 다시 권고하고, 명령을 제시합니다
-- 표를 채우는 동안 기존 설정의 동작을 바꾸는 코드 변경은 하지 않습니다
-  - 새 기능은 꺼짐을 기본값으로 추가합니다
-  - 동작을 꼭 바꿔야 하면 팀에 알리고 표준 이름(`p5m`)을 바꿉니다
-- 통합(커밋 `f77e5fa`) 이전의 n-tuple 체크포인트는 지금 코드로 읽히지 않습니다
-
-## 9. 해석할 때 주의
-
-- 100판 평가 하나의 표준오차는 평균의 약 3~4%입니다
-- 학습 시드가 하나라 시드에 따른 차이(약 6~9%)가 점수에 섞여 있습니다
-- 그래서 **15% 미만의 차이는 판정을 보류**합니다. 다중 시드 평가는 지금은 하지 않습니다
-- 다른 CPU에서 돌린 결과는 float 연산 순서 차이로 비트 단위까지 같지 않을 수 있습니다 (`meta.json`의 CPU 기록). 크기는 시드 차이보다 작습니다
-
-## 10. 자원 (5M 한 개)
+### A5. 자원 (5M 한 개)
 
 **시간** (3~4개 동시 실행 기준, 학습 + 평가 10번)
 
@@ -201,30 +209,45 @@ git push
 - RAM 16 GB 기준으로 12×6 3개를 동시에 돌려도 충분합니다
   - 학습 약 7 GB + 평가 하나 약 2.4 GB
 
-## 11. 장기 실행 (고점, 표준 밖)
+### A6. 결과 올리기
 
-- 설정: `nt12x6rs_restart100_btc_e100`, 0~500M, 학습 시드 42, **체크포인트 25M마다**
+```bash
+git add results/p5m/<설정 1> results/p5m/<설정 2>     # 하나만 올려도 되고, 여러 개를 모아도 됩니다
+git commit -m "result: <설정 1>, <설정 2>"
+git push
+```
+
+| 올라가는 것 (지표) | 올라가지 않는 것 (각자 컴퓨터에 남김) |
+|---|---|
+| `curve.csv`: 0.5M마다 평균·중앙값·도달률 | `train/final.pt`, `train/tc_state.npz` (진단용으로 보관) |
+| `eval/step_*/`: 체크포인트별 판 단위 결과와 요약 | 그림(`*.png`), 로그(`train_log.txt`, `*.log`) |
+| `train/train_episodes.csv`, `train_updates.csv`: 학습 판 기록 | `evaluation_config.json` (컴퓨터의 절대 경로 포함) |
+| `meta.json`: 커밋, 버전, CPU, 스텝/초, 시각 | 중간 체크포인트 (평가 뒤 자동 삭제) |
+
+---
+
+## B. 고점 장기 실행
+
+### B1. 설정과 체크포인트
+
+- 설정: `nt12x6rs_restart100_btc_e100` (A의 최고 칸), 0~500M, 학습 시드 42, **체크포인트 25M마다**
   - 체크포인트 20개 약 16 GB + `tc_state.npz` 1.6 GB
 - **중간 체크포인트는 지우지 않습니다**
   - 디스크 때문에 꼭 줄여야 하면 단계적으로 줄입니다
   - 먼저 50M 배수만 남기고, 그래도 부족하면 100M 배수만 남깁니다
   - `final.pt`와 그 옆의 `tc_state.npz`는 남깁니다
-- 평가
-  - 학습한 정책 그대로(1-ply)와 2-ply expectimax를 `tools/search_eval.py`로 잽니다
-  - 판은 `evaluate.py`와 같습니다 (시드 2026부터, 최대 20,000수). 1-ply 결과는 `evaluate.py`와 판마다 같습니다
-  - 탐색은 학습에 쓰지 않습니다. 평가할 때만 켭니다
 
-**시작** (Git Bash, 저장소 폴더에서)
+### B2. 시작 (Git Bash, 저장소 폴더에서)
 
 ```bash
-git pull && git status --short          # 비어 있어야 함
+git pull && git status --short          # 비어 있어야 함 (3절)
 mkdir -p outputs/long
 .venv/Scripts/python.exe -c "import json; c = json.load(open('configs/nt12x6rs_restart100_btc_e100.json')); c.update(total_steps=500_000_000, checkpoint_every=25_000_000, seed=42); json.dump(c, open('outputs/long/run500m.json', 'w'), indent=2)"
 git rev-parse --short HEAD > outputs/long/commit.txt
 nohup .venv/Scripts/python.exe train.py --config outputs/long/run500m.json --output outputs/long/run500m < /dev/null > outputs/long/run500m.log 2>&1 & disown
 ```
 
-**중간에 멈췄을 때**
+### B3. 중간에 멈췄을 때
 
 - 마지막 체크포인트 `step_<N>.pt`에서 이어 갑니다
 - 그 옆의 `tc_state.npz`가 마지막 저장과 짝이라 TC 통계도 이어집니다
@@ -237,10 +260,13 @@ nohup .venv/Scripts/python.exe tools/resume.py --checkpoint outputs/long/run500m
 
 - 이어 간 실행은 체크포인트 이름이 0부터 다시 시작합니다. 평가할 때 `--step-offset $N`을 붙입니다
 
-**평가** (학습이 끝난 뒤)
+### B4. 평가 (학습이 끝난 뒤)
 
-- **기본은 100판입니다** (`evaluate.py` 기본값과 같은 판)
-- 1,000판은 100판 결과를 보고 추가 검토가 필요하다고 판단될 때만 돌립니다. 다른 출력 폴더로 돌립니다
+- 학습한 정책 그대로(1-ply)와 2-ply expectimax를 `tools/search_eval.py`로 잽니다
+  - 판은 `evaluate.py`와 같습니다 (시드 2026부터, 최대 20,000수). 1-ply 결과는 `evaluate.py`와 판마다 같습니다
+  - 탐색은 학습에 쓰지 않습니다. 평가할 때만 켭니다
+- **기본은 100판입니다**
+  - 1,000판은 100판 결과를 보고 추가 검토가 필요하다고 판단될 때만 돌립니다. 다른 출력 폴더로 돌립니다
 
 ```bash
 E=outputs/long/run500m_eval
@@ -257,17 +283,21 @@ done
   - 체크포인트마다 `$E/<스텝>_d<깊이>/`: `evaluate.py`와 같은 파일
   - 표: `$E/curve_d0.csv`, `curve_d1.csv`
   - 이미 끝난 평가는 다시 하지 않습니다
-- 20,000수에서 잘린 판은 평균에서 빠지고, 표의 `truncated`와 화면에 개수가 나옵니다
-  - 탐색을 켜면 32768을 만드는 판이 늘어 잘리는 판이 생길 수 있습니다
-- 결과 올리기: 평가 폴더만 올립니다
+- 탐색을 켜면 32768을 만드는 판이 늘어 20,000수에서 잘리는 판이 생길 수 있습니다 (5절). 표의 `truncated`와 화면에 개수가 나옵니다
+
+### B5. 결과 올리기
+
+- 평가 폴더와 실행 정보만 올립니다. 체크포인트는 올리지 않습니다 (4절)
 
 ```bash
 mkdir -p results/long500m && cp -r outputs/long/run500m_eval/* results/long500m/
 cp outputs/long/commit.txt outputs/long/run500m/config.json outputs/long/run500m/run_info.json results/long500m/
-git add results/long500m && git commit -m "result: 500M 1-ply and 2-ply evaluations" && git push
+git add results/long500m
+git commit -m "result: 500M 1-ply and 2-ply evaluations"
+git push
 ```
 
-**시간** (어림)
+### B6. 시간 (어림)
 
 | 작업 | 시간 |
 |---|---|

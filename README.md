@@ -183,9 +183,9 @@ evaluate.py               Shared evaluation and terminal demonstrations
 reporting.py              Statistics and plots
 baselines.py              Random and immediate-score greedy baselines
 configs/                  One file per experiment arm; the file name is the model's name
-tools/exp.py              Standard runner for the n-tuple experiment table (EXPERIMENTS.md)
+tools/exp.py              Standard runner for the n-tuple 5M table (EXPERIMENTS.md, part A)
 tools/resume.py           Continue an n-tuple run from a checkpoint
-tools/search_eval.py      Evaluate n-tuple checkpoints 1-ply or with 2-ply expectimax (long runs)
+tools/search_eval.py      Evaluate n-tuple checkpoints 1-ply or with 2-ply expectimax (EXPERIMENTS.md, part B)
 tests/                    Correctness checks (test_core.py from the template, one file per agent family)
 ```
 

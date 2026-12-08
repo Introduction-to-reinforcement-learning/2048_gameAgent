@@ -1,5 +1,5 @@
-"""Evaluate n-tuple checkpoints without (depth 0) or with 2-ply expectimax (depth 1). Outside the p5m standard:
-for long runs, to report the learned policy and how far search lifts it.
+"""Evaluate n-tuple checkpoints without (depth 0) or with 2-ply expectimax (depth 1). For the long run
+(EXPERIMENTS.md, part B): the learned policy and how far search lifts it.
 
     python tools/search_eval.py outputs/long/<run> --depth 0 --episodes 1000 --jobs 4 --output outputs/long/<run>_eval
     python tools/search_eval.py outputs/long/<run>/final.pt --depth 1 --episodes 100 --jobs 4 --output outputs/long/<run>_eval
