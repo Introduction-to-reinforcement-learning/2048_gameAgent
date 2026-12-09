@@ -1,4 +1,4 @@
-"""Standard runner for the n-tuple 5M experiment table (EXPERIMENTS.md).
+"""Standard runner for the n-tuple 5M experiment table (EXPERIMENTS.md, part A).
 
     python tools/exp.py check                 # environment: Python and package versions, unit tests
     python tools/exp.py status                # which arms of experiments/plan.csv have results
@@ -221,7 +221,7 @@ def plan_settings(row):
 
 
 def name_problems(row):
-    """The config name must say what the row says (naming rule in EXPERIMENTS.md)."""
+    """The config name must say what the row says (naming rule in EXPERIMENTS.md, section 2)."""
     m = PLAN_NAME.match(row["config"])
     if not m:
         return ["does not follow the naming rule"]

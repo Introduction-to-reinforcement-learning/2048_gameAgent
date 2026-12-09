@@ -1,5 +1,5 @@
 """Continue training an n-tuple agent from a checkpoint, using the shared train.py loop unchanged.
-Not part of the experiment standard (EXPERIMENTS.md); for long runs that stopped or need more steps.
+For the long run when it stops (EXPERIMENTS.md, B3); not part of the 5M standard.
 
     python tools/resume.py --checkpoint outputs/<run>/final.pt --config <config.json>
 

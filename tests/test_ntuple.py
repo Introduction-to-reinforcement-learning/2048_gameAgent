@@ -57,8 +57,8 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(network.indices(board)[0], 1 * 16**3 + 2 * 16**2)  # first row: (2, 4, 0, 0)
         network.update(board, 0.5)
         self.assertAlmostEqual(network.value(board), 17 * 0.5)
-        with self.assertRaises(ValueError):
-            network.indices(np.where(board == 32768, 65536, board))
+        # A 65536 tile is read as the largest tile in range (32768) instead of failing.
+        np.testing.assert_array_equal(network.indices(np.where(board == 32768, 65536, board)), network.indices(board))
 
     def test_symmetric_networks(self):
         rng = np.random.default_rng(2)
@@ -391,6 +391,69 @@ class LearningTests(unittest.TestCase):
             agent.save(Path(d) / "final.pt")
             loaded = create_agent(nt(ntuple_init_value=1000.0)).load(Path(d) / "final.pt")
         self.assertAlmostEqual(loaded.network.value(board), 1000.0 - 17, places=3)
+
+    def test_tiles_beyond_the_table_range(self):
+        # 32768 + 32768 makes 65536: acting, learning and the global tables keep working, and an agent plays such a
+        # board to the end of the game.
+        board = np.array([[32768, 32768, 16384, 2], [8192, 4096, 2048, 4], [2, 4, 8, 16], [0, 0, 0, 0]])
+        for overrides in (dict(), dict(ntuple_learner="btc", ntuple_restart=5),
+                          dict(ntuple_learner="tc", ntuple_tables=["stage", "mobility"])):
+            with self.subTest(**{k: str(v) for k, v in overrides.items()}):
+                agent = random_agent(seed=4, **overrides)
+                env = Game2048(seed=1)
+                state, info = env.reset(board=board)
+                seen = 0
+                for _ in range(3000):
+                    action = agent.act(state, info["action_mask"], training=True).action
+                    next_state, reward, terminated, truncated, next_info = env.step(action)
+                    agent.observe(Transition(state, action, reward, next_state, terminated, truncated,
+                                             info["action_mask"], next_info["action_mask"]))
+                    agent.learn()
+                    seen = max(seen, int(next_state.max()))
+                    if terminated:
+                        break
+                    state, info = next_state, next_info
+                self.assertTrue(terminated)
+                self.assertGreaterEqual(seen, 65536)
+                self.assertTrue(np.all(np.isfinite(agent.network.lut)))
+
+    def test_expectimax_matches_manual_expectation(self):
+        # 2-ply: my move -> every spawn (2: 0.9, 4: 0.1, empty cells equally likely) -> my best move -> V.
+        agent = random_agent(seed=6)
+        rng = np.random.default_rng(10)
+        boards = [rng.choice([0, 0, 2, 4, 8, 16, 32], size=(4, 4)) for _ in range(6)]
+        boards.append(np.array([[32768, 32768, 16384, 2], [8192, 4096, 2048, 4], [2, 4, 8, 16], [4, 2, 0, 2]]))
+        # every spawn after every legal move leaves no legal move: all children are worth 0
+        boards.append(np.array([[256, 32, 128, 16], [512, 64, 1024, 512], [256, 16, 512, 8], [0, 64, 1024, 16]]))
+        for board in boards:
+            mask = legal_action_mask(board)
+            if not mask.any():
+                continue
+            legal = np.flatnonzero(mask)
+            expected = []
+            for a in legal:
+                after, gain, _ = move_board(board, a)
+                empty = list(zip(*np.nonzero(after == 0)))
+                total = 0.0
+                for r, c in empty:
+                    for tile, p in ((2, 0.9), (4, 0.1)):
+                        child = after.copy()
+                        child[r, c] = tile
+                        moves = [move_board(child, b)[1] + agent.network.value(move_board(child, b)[0])
+                                 for b in np.flatnonzero(legal_action_mask(child))]
+                        total += p / len(empty) * (max(moves) if moves else 0.0)
+                expected.append(gain + total)
+            agent.search_depth = 1
+            np.testing.assert_allclose(agent.expectimax_scores(agent.network.exponents(board), legal), expected, rtol=1e-6)
+            self.assertEqual(agent.act(board, mask).action, legal[int(np.argmax(expected))])
+            # Training always acts 1-ply, whatever search_depth says.
+            searched = agent.act(board, mask, training=True).action
+            agent.search_depth = 0
+            self.assertEqual(searched, agent.act(board, mask, training=True).action)
+        q_agent = random_agent(ntuple_value="q")
+        q_agent.search_depth = 1
+        with self.assertRaises(ValueError):
+            q_agent.act(boards[0], legal_action_mask(boards[0]))
 
     def test_act_is_legal_and_checkpoint_roundtrip(self):
         agent = random_agent()

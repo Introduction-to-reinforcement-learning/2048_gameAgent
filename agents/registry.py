@@ -21,11 +21,7 @@ def create_agent(config):
 def load_agent(path, device="cpu"):
     payload = read_checkpoint(path)
     config = Config(**{**payload["config"], "device": device}).validate()
-<<<<<<< HEAD
-    del payload  # release this copy before agent.load() reads the file again (large n-tuple tables)
-=======
     del payload  # release this copy before agent.load() reads the file again (n-tuple tables are large)
->>>>>>> main
     agent = create_agent(config)
     agent.load(path)
     return agent
