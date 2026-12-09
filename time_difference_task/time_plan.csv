@@ -1,11 +1,7 @@
-﻿group,run,config,seed,threads,family,value_and_learner,model,role,sps_cloud_2core_1thread,est_steps_120min_M_cloud
-A,nt17x4_td0,nt17x4_td0,42,1,n-tuple,"afterstate V, TD(0)","17 x 4-tuple, 1.1M weights",n-tuple 기본형,4182,30.11
-A,nt17x4_btc_e100,nt17x4_btc_e100,42,1,n-tuple,"afterstate V, backward TC",17 x 4-tuple,n-tuple 17x4 중 p5m 최고 학습법,4157,29.93
-A,as_cnn_n3_augr,as_cnn_n3_augr,42,1,CNN,"afterstate V, 3-step TD, replay+target, sym aug","conv 32ch, hidden 128",CNN 대표,194,1.40
-A,as_mlp_n3_augr,as_mlp_n3_augr,42,1,MLP,"afterstate V, 3-step TD, replay+target, sym aug",hidden 128,MLP 대표,652,4.69
-A,as_mlp_h384_n3_augr,as_mlp_h384_n3_augr,42,1,MLP,"afterstate V, 3-step TD, replay+target, sym aug",hidden 384,MLP 크기 변화,356,2.56
-B,dqn_cnn_eps100k,dqn_cnn_eps100k,42,1,CNN,"Q(s,a) DQN",conv,표준 DQN 기준선,339,2.44
-B,dqn_mlp,dqn_mlp,42,1,MLP,"Q(s,a) DQN","mlp, log2 encoding",표준 DQN 기준선,905,6.52
-C,as_cnn_n3_augr_t4,as_cnn_n3_augr,42,4,CNN,= A,= A,CPU 4스레드를 줬을 때 (자원 민감도),,
-C,as_mlp_n3_augr_t4,as_mlp_n3_augr,42,4,MLP,= A,= A,CPU 4스레드를 줬을 때 (자원 민감도),,
-D,as_dcnn4_n3_augr_t4,as_dcnn4_n3_augr,42,4,CNN,"afterstate V, 3-step TD, replay+target, sym aug","deep CNN 4 layers x 128ch, hidden 256",큰 CNN 비용 확인 (budget 안에 1M step 미달 예상),,
+﻿group,run,config,seed,threads,family,method,value_and_learner,model,sps_cloud_2core_1thread,est_steps_30min_M_cloud,est_steps_60min_M_cloud
+td,nt17x4_td0,nt17x4_td0,42,1,n-tuple,TD,"afterstate V, 1-step TD(0), online (replay/target 없음)",17 x 4-tuple (가중치 110만),4182,7.53,15.06
+dqn,nt17x4_rp_tg_td0_e2,nt17x4_rp_tg_td0_e2,42,1,n-tuple,DQN,"afterstate V, 1-step TD, replay 20만 + target (팀 plan.csv의 dqn)",17 x 4-tuple,3938,7.09,14.18
+td,as_cnn_n3_augr,as_cnn_n3_augr,42,1,CNN,TD,"afterstate V, 3-step TD, replay + target, 대칭 증강","conv 32ch, hidden 128",194,0.35,0.70
+td,as_mlp_n3_augr,as_mlp_n3_augr,42,1,MLP,TD,"afterstate V, 3-step TD, replay + target, 대칭 증강",hidden 128,652,1.17,2.35
+dqn,dqn_cnn_eps100k,dqn_cnn_eps100k,42,1,CNN,DQN,"Q(s,a) DQN, replay + target, epsilon 10만 step 감소",conv,339,0.61,1.22
+dqn,dqn_mlp,dqn_mlp,42,1,MLP,DQN,"Q(s,a) DQN, replay + target","MLP, log2 인코딩",905,1.63,3.26
