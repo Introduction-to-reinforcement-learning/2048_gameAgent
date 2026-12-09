@@ -1,0 +1,16 @@
+{
+  "model": "afterstate_mlp",
+  "episodes_requested": 100,
+  "episodes_completed": 100,
+  "episodes_truncated": 0,
+  "evaluation_complete": true,
+  "mean_score": 3866.72,
+  "score_std": 2578.0963851867778,
+  "std_ddof": 1,
+  "reached_512": 35,
+  "rate_512": 0.35,
+  "reached_1024": 4,
+  "rate_1024": 0.04,
+  "reached_2048": 0,
+  "rate_2048": 0.0
+}

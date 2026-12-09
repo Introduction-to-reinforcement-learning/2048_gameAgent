@@ -1,0 +1,14 @@
+{
+  "algorithm": "afterstate",
+  "network": "cnn",
+  "environment_steps": 260000,
+  "completed_episodes": 694,
+  "truncated_episodes": 1,
+  "updates": 64501,
+  "seconds": 2479.1203315000002,
+  "steps_per_second": 104.87590969119523,
+  "torch": "2.8.0+cpu",
+  "numpy": "2.0.2",
+  "device": "cpu",
+  "note": "Training run only. Run evaluate.py for independent game-score statistics."
+}

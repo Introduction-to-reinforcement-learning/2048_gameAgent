@@ -1,0 +1,10 @@
+{
+  "algorithm": "dqn",
+  "network": "mlp",
+  "encoding": "log2",
+  "output_dir": "results/t2h/dqn_mlp/train",
+  "seed": 42,
+  "torch_threads": 1,
+  "total_steps": 1560000,
+  "checkpoint_every": 60000
+}

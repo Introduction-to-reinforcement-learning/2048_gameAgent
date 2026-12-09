@@ -1,0 +1,16 @@
+{
+  "model": "dqn_mlp",
+  "episodes_requested": 100,
+  "episodes_completed": 100,
+  "episodes_truncated": 0,
+  "evaluation_complete": true,
+  "mean_score": 2414.8,
+  "score_std": 1188.4691112026549,
+  "std_ddof": 1,
+  "reached_512": 4,
+  "rate_512": 0.04,
+  "reached_1024": 0,
+  "rate_1024": 0.0,
+  "reached_2048": 0,
+  "rate_2048": 0.0
+}

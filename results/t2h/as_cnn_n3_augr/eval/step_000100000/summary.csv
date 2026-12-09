@@ -1,0 +1,2 @@
+﻿model,episodes_requested,episodes_completed,episodes_truncated,evaluation_complete,mean_score,score_std,std_ddof,reached_512,rate_512,reached_1024,rate_1024,reached_2048,rate_2048
+afterstate_cnn,100,100,0,True,3164.64,2308.7134530913204,1,24,0.24,3,0.03,0,0.0
