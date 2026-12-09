@@ -43,20 +43,6 @@ class Config:
     seed: int = 42
     device: str = "cpu"
     torch_threads: int = 1
-<<<<<<< HEAD
-    output_dir: str = "outputs/dqn_cnn"
-    # Added for algorithm='afterstate_cnn' and network='deep_cnn'. Defaults leave the other
-    # algorithms unchanged, and checkpoints saved before these fields existed still load.
-    conv_layers: int = 4             # deep_cnn: number of 3x3 convolution layers
-    n_step: int = 1                  # afterstate_cnn: n-step TD target (1 = TD(0))
-    symmetry_augment: str = "none"   # afterstate_cnn: none | random | all (8 board symmetries)
-    search_depth: int = 0            # afterstate_cnn evaluation: 0 = 1-ply, 1 = depth-1 expectimax
-    # Added for algorithm='ntuple_dqn' (n-tuple network with switchable DQN components).
-    ntuple_pattern: str = "17x4"     # 17x4 | 4x6 | 8x6 | 12x6 | hex tuples "012345 456789"; 6-tuples: afterstate only
-    ntuple_value: str = "afterstate" # afterstate: V(afterstate) | q: Q(s, a) as in DQN
-    ntuple_replay: bool = False      # learn from random minibatches of a replay buffer
-    ntuple_target: bool = False      # bootstrap from a target copy of the weights
-=======
     output_dir: str = ""  # empty: outputs/<config file name> (load_config), or outputs/<algorithm>
     # network="deep_cnn" and algorithm="afterstate" (agents/afterstate_agent.py)
     conv_layers: int = 4  # deep_cnn: number of 3x3 convolution layers
@@ -76,7 +62,6 @@ class Config:
     ntuple_replay: bool = False  # learn from random minibatches (batch_size, replay_capacity, learning_starts, train_every)
     ntuple_target: bool = False  # bootstrap from a copy of the weights synced every target_update_every updates
     ntuple_explore: bool = False  # epsilon-greedy moves while training (epsilon_start, epsilon_end, epsilon_decay_steps)
->>>>>>> main
 
     def validate(self):
         if not 0 <= self.gamma <= 1:
