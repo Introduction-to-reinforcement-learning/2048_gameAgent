@@ -1,0 +1,18 @@
+{
+  "algorithm": "ntuple",
+  "ntuple_pattern": "17x4",
+  "ntuple_replay": true,
+  "ntuple_target": true,
+  "batch_size": 32,
+  "replay_capacity": 200000,
+  "learning_starts": 2000,
+  "train_every": 4,
+  "target_update_every": 1000,
+  "learning_rate": 0.02,
+  "gamma": 1.0,
+  "seed": 42,
+  "torch_threads": 1,
+  "total_steps": 4316000,
+  "checkpoint_every": 166000,
+  "output_dir": "results/t2h/nt17x4_rp_tg_td0_e2/train"
+}

@@ -1,0 +1,11 @@
+{
+  "algorithm": "ntuple",
+  "ntuple_pattern": "17x4",
+  "learning_rate": 0.0425,
+  "gamma": 1.0,
+  "seed": 42,
+  "torch_threads": 1,
+  "total_steps": 6500000,
+  "checkpoint_every": 250000,
+  "output_dir": "results/t2h/nt17x4_td0/train"
+}

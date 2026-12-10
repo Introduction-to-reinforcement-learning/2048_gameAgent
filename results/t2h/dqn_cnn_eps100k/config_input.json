@@ -1,0 +1,10 @@
+{
+  "algorithm": "dqn",
+  "network": "cnn",
+  "epsilon_decay_steps": 100000,
+  "output_dir": "results/t2h/dqn_cnn_eps100k/train",
+  "seed": 42,
+  "torch_threads": 1,
+  "total_steps": 494000,
+  "checkpoint_every": 19000
+}

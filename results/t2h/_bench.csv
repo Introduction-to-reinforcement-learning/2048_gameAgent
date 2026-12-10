@@ -1,0 +1,6 @@
+run,config,seed,sps,warmup_s,measure_s,cpu,platform,commit,dirty,time
+nt17x4_rp_tg_td0_e2,nt17x4_rp_tg_td0_e2,42,1881.2,30,90,"Intel64 Family 6 Model 60 Stepping 3, GenuineIntel",Windows-10-10.0.19045-SP0,4d817da,False,2026-12-09 15:38:34
+as_cnn_n3_augr,as_cnn_n3_augr,42,112.1,30,90,"Intel64 Family 6 Model 60 Stepping 3, GenuineIntel",Windows-10-10.0.19045-SP0,4d817da,False,2026-12-09 15:40:43
+as_mlp_n3_augr,as_mlp_n3_augr,42,488.3,30,90,"Intel64 Family 6 Model 60 Stepping 3, GenuineIntel",Windows-10-10.0.19045-SP0,4d817da,False,2026-12-09 15:42:50
+dqn_cnn_eps100k,dqn_cnn_eps100k,42,215.6,30,90,"Intel64 Family 6 Model 60 Stepping 3, GenuineIntel",Windows-10-10.0.19045-SP0,4d817da,False,2026-12-09 15:44:57
+dqn_mlp,dqn_mlp,42,683.2,30,90,"Intel64 Family 6 Model 60 Stepping 3, GenuineIntel",Windows-10-10.0.19045-SP0,4d817da,False,2026-12-09 15:47:04

@@ -1,0 +1,7 @@
+﻿group,run,config,seed,threads,family,method,value_and_learner,model,sps_cloud_2core_1thread,est_steps_30min_M_cloud,est_steps_60min_M_cloud
+td,nt17x4_td0,nt17x4_td0,42,1,n-tuple,TD,"afterstate V, 1-step TD(0), online (replay/target 없음)",17 x 4-tuple (가중치 110만),4182,7.53,15.06
+dqn,nt17x4_rp_tg_td0_e2,nt17x4_rp_tg_td0_e2,42,1,n-tuple,DQN,"afterstate V, 1-step TD, replay 20만 + target (팀 plan.csv의 dqn)",17 x 4-tuple,3938,7.09,14.18
+td,as_cnn_n3_augr,as_cnn_n3_augr,42,1,CNN,TD,"afterstate V, 3-step TD, replay + target, 대칭 증강","conv 32ch, hidden 128",194,0.35,0.70
+td,as_mlp_n3_augr,as_mlp_n3_augr,42,1,MLP,TD,"afterstate V, 3-step TD, replay + target, 대칭 증강",hidden 128,652,1.17,2.35
+dqn,dqn_cnn_eps100k,dqn_cnn_eps100k,42,1,CNN,DQN,"Q(s,a) DQN, replay + target, epsilon 10만 step 감소",conv,339,0.61,1.22
+dqn,dqn_mlp,dqn_mlp,42,1,MLP,DQN,"Q(s,a) DQN, replay + target","MLP, log2 인코딩",905,1.63,3.26

@@ -1,0 +1,6 @@
+run,config,seed,threads,sps_bench,budget_min,every,steps,checkpoints
+nt17x4_rp_tg_td0_e2,nt17x4_rp_tg_td0_e2,42,1,1881,29.46,166000,4316000,26
+as_cnn_n3_augr,as_cnn_n3_augr,42,1,112,29.46,10000,260000,26
+as_mlp_n3_augr,as_mlp_n3_augr,42,1,488,29.46,43000,1118000,26
+dqn_cnn_eps100k,dqn_cnn_eps100k,42,1,216,29.46,19000,494000,26
+dqn_mlp,dqn_mlp,42,1,683,29.46,60000,1560000,26

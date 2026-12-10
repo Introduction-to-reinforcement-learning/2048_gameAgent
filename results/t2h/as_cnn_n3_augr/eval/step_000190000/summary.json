@@ -1,0 +1,16 @@
+{
+  "model": "afterstate_cnn",
+  "episodes_requested": 100,
+  "episodes_completed": 100,
+  "episodes_truncated": 0,
+  "evaluation_complete": true,
+  "mean_score": 6348.84,
+  "score_std": 3436.41336608771,
+  "std_ddof": 1,
+  "reached_512": 67,
+  "rate_512": 0.67,
+  "reached_1024": 19,
+  "rate_1024": 0.19,
+  "reached_2048": 0,
+  "rate_2048": 0.0
+}

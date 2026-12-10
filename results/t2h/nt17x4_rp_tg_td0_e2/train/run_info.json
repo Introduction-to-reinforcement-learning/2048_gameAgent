@@ -1,0 +1,14 @@
+{
+  "algorithm": "ntuple",
+  "network": "cnn",
+  "environment_steps": 4316000,
+  "completed_episodes": 5257,
+  "truncated_episodes": 1,
+  "updates": 1078501,
+  "seconds": 2299.0628862,
+  "steps_per_second": 1877.2866222609898,
+  "torch": "2.8.0+cpu",
+  "numpy": "2.0.2",
+  "device": "cpu",
+  "note": "Training run only. Run evaluate.py for independent game-score statistics."
+}
