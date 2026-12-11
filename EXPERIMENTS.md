@@ -12,7 +12,7 @@ n-tuple 계열 실험을 팀원이 같은 방식으로 돌리고 결과를 모�
 | 규모 | 40칸 × 5M | 1개 × 500M | btd 500M, btd 400M + btc 100M |
 | 학습 시드 | 42 | 42 | 42 |
 | 체크포인트 | 0.5M마다, 평가 뒤 자동 삭제 | 25M마다, 지우지 않음 | 25M마다, 지우지 않음 |
-| 평가 | 체크포인트마다 100판 | 100판, 학습한 정책(1-ply)과 2-ply expectimax | 100M마다 1-ply·2-ply, 500M 3개(B 포함)는 3-ply |
+| 평가 | 체크포인트마다 100판 | 100판, 학습한 정책(1-ply)과 2-ply expectimax | 25M마다 1-ply, 500M 3개(B 포함)만 2-ply·3-ply |
 | 도구 | `tools/exp.py` | `train.py`, `tools/resume.py`, `tools/search_eval.py` | B와 같음 + `tools/wall_stats.py` |
 | 결과 폴더 | `results/p5m/<설정 이름>/` (main) | `results/long500m/` (실행 담당자의 브랜치) | `results/long500m_btd/` (실행 담당자의 브랜치) |
 
@@ -348,7 +348,9 @@ git push -u origin long500m     # B2에서 만든 브랜치. 처음 한 번만 -
 - 400M에서 가르는 이유 (450M 대신)
   - btc 구간 100M에 마지막 고비 시도가 약 2,300번이라, 통과율 2배 차이를 가려낼 수 있습니다. 50M이면 성공이 5~7번뿐입니다
   - btc 구간의 425 / 450 / 475 / 500M 체크포인트로, btc 50M 시점(450M)도 함께 봅니다
-- **최종 비교: 500M 체크포인트 3개(B, C-btd, C-mix)를 3-ply 100판으로 평가합니다** (C4)
+- **평가는 두 단계입니다** (C4)
+  - 장기 양상: 25M마다 1-ply 100판으로 B(btc)와 C-btd, C-mix의 곡선을 비교합니다
+  - 최종 비교: 500M 체크포인트 3개(B, C-btd, C-mix)만 2-ply·3-ply 100판으로 잽니다. 중간 체크포인트의 탐색 평가는 하지 않습니다
 - C-mix의 TC 통계는 0에서 시작합니다. btd는 `tc_state.npz`를 만들지 않기 때문입니다. 모든 가중치가 학습률 1.0에서 출발해, 오차 부호가 엇갈리는 만큼 줄어듭니다
 - 디스크: C-btd 체크포인트 20개 약 16 GB, C-mix 체크포인트 4개 약 3 GB + `tc_state.npz` 1.6 GB. 중간 체크포인트는 지우지 않습니다 (B1과 같은 규칙)
 - btd, 보드 수집, 3-ply는 `HyN` 브랜치에 있습니다. 실행은 `HyN`에서 새로 만든 브랜치에서 합니다 (C2)
@@ -387,24 +389,22 @@ nohup .venv/Scripts/python.exe tools/resume.py --checkpoint outputs/long/btd400m
 ### C4. 평가 (두 실행이 끝난 뒤)
 
 - 도구와 판은 B4와 같습니다 (`tools/search_eval.py`, 시드 2026부터 100판, 최대 20,000수)
-- 3-ply(`--depth 2`): 500M 체크포인트 3개. 이 실험의 핵심 비교입니다
-- 1-ply·2-ply: C-btd는 100M마다, C-mix는 450M과 500M. B는 `results/long500m/`에 이미 있습니다
-- B의 `final.pt`는 B를 돌린 컴퓨터의 `outputs/long/run500m/`에 있습니다. 다른 컴퓨터에서 평가하면 복사해 옵니다. `results/long500m_btd/btc500m/`에 결과가 이미 올라와 있으면 건너뜁니다
+- **1단계, 장기 양상: 1-ply, 25M마다**
+  - C-btd 체크포인트 20개, C-mix 4개(425 / 450 / 475 / 500M)
+  - B는 `results/long500m/curve_d0.csv`에 25M마다 이미 있습니다
+- **2단계, 최종 비교: 500M 체크포인트 3개만 2-ply·3-ply**
+  - C-btd와 C-mix의 `final.pt`를 2-ply(`--depth 1`)와 3-ply(`--depth 2`)로 잽니다
+  - B는 2-ply가 `results/long500m/500M_d1/`에 있어 3-ply만 잽니다. B의 `final.pt`는 B를 돌린 컴퓨터의 `outputs/long/run500m/`에 있습니다(다른 컴퓨터에서 평가하면 복사해 옵니다). `results/long500m_btd/btc500m/`에 결과가 이미 올라와 있으면 건너뜁니다
+  - 가장 좋은 체크포인트가 아니라 500M으로 고정해 비교합니다. 고르는 데서 생기는 이득이 섞이지 않습니다
 
 ```bash
 E=outputs/long/c_eval
-for s in 100000000 200000000 300000000 400000000; do
-  for d in 0 1; do
-    .venv/Scripts/python.exe tools/search_eval.py outputs/long/btd500m/step_$s.pt --depth $d --jobs 4 --output $E/btd500m
-  done
-done
-for d in 0 1 2; do
+# 1단계: 1-ply, 25M마다 (폴더를 주면 step_*.pt와 final.pt 전부)
+.venv/Scripts/python.exe tools/search_eval.py outputs/long/btd500m --depth 0 --jobs 4 --output $E/btd500m
+.venv/Scripts/python.exe tools/search_eval.py outputs/long/btd400m_btc100m --depth 0 --jobs 4 --step-offset 400000000 --output $E/btd400m_btc100m
+# 2단계: 500M 3개, 2-ply와 3-ply
+for d in 1 2; do
   .venv/Scripts/python.exe tools/search_eval.py outputs/long/btd500m/final.pt --depth $d --jobs 4 --output $E/btd500m
-done
-for d in 0 1; do
-  .venv/Scripts/python.exe tools/search_eval.py outputs/long/btd400m_btc100m/step_50000000.pt --depth $d --jobs 4 --step-offset 400000000 --output $E/btd400m_btc100m
-done
-for d in 0 1 2; do
   .venv/Scripts/python.exe tools/search_eval.py outputs/long/btd400m_btc100m/final.pt --depth $d --jobs 4 --step-offset 400000000 --output $E/btd400m_btc100m
 done
 .venv/Scripts/python.exe tools/search_eval.py outputs/long/run500m/final.pt --depth 2 --jobs 4 --output $E/btc500m
@@ -412,6 +412,9 @@ done
 .venv/Scripts/python.exe tools/wall_stats.py outputs/long/btd400m_btc100m --output $E/btd400m_btc100m/wall_stats.csv
 ```
 
+- 판정
+  - 1-ply 곡선은 점 하나가 ±7~10% 흔들리므로, 100M 구간마다 네 점(예: 425~500M)의 평균으로 비교합니다. C-mix는 425~500M 평균을 같은 구간의 C-btd, B와 비교합니다
+  - 500M 3개의 차이가 10% 안쪽이면 판정을 보류합니다. 더 볼 필요가 있으면 500M 3개만 1-ply·2-ply 1,000판을 다른 출력 폴더로 돌립니다 (`--episodes 1000`). 3-ply 1,000판은 체크포인트당 15~20시간이라 하지 않습니다
 - `wall_stats.csv`: 학습 로그(`train_episodes.csv`, `train_updates.csv`)를 100M 구간마다 요약한 표입니다. 보드 합 구간별 학습 수, 마지막 고비 시도 수, 32768을 만든 구간 수, 통과율이 나옵니다. C-mix는 btc 구간 100M이 한 줄입니다. 학습 로그(약 50 MB) 대신 이 표만 올립니다
 
 ### C5. 결과 올리기
@@ -435,7 +438,8 @@ git push -u origin long500m_btd     # C2에서 만든 브랜치. 처음 한 번�
 |---|---|
 | C-btd 500M | 약 20~25시간. btc보다 TC 통계 갱신이 없는 만큼 조금 빠를 것으로 봅니다 |
 | C-mix 100M | 약 5시간. C-btd의 400M 이후 동시에 돌리므로 전체 기간은 거의 늘지 않습니다 |
-| 1-ply·2-ply 100판 | B6과 같음 |
+| 1-ply 100판, 25M마다 | 체크포인트당 약 20~40초 (4 프로세스, B 실측). C-btd 20개 + C-mix 4개 합쳐 약 10~15분 |
+| 2-ply 100판, 500M 2개 | 체크포인트당 약 2~3분 (B 500M 실측 137초) |
 | 3-ply 100판 | 체크포인트당 약 1.5~2시간 (4 프로세스). 3개 약 5~6시간 |
 
 - 3-ply는 12×6r 500M 모델에서 수당 약 30 ms(2-ply의 약 40배, 노트북)를 잰 값입니다. 판당 약 1.2만 수, 그리고 팀원 컴퓨터가 약 1.5배 빠르다고 보고 어림했습니다
@@ -460,11 +464,15 @@ git push -u origin long500m_btd     # C2에서 만든 브랜치. 처음 한 번�
 | 지표 | B (btc) | C-btd | C-mix |
 |---|---|---|---|
 | **3-ply 100판: 500M** | (C4에서 잼) | | |
-| 1-ply 100판: 100M / 200M / 300M / 400M / 500M | 157,448 / 180,239 / 191,567 / 187,520 / 213,942 | | 450M, 500M만 |
-| 2-ply 100판: 같은 지점 | 205,110 / 250,618 / 284,900 / 275,328 / 280,258 | | 450M, 500M만 |
+| **2-ply 100판: 500M** | 280,258 | | |
+| **1-ply 100판: 500M** | 213,942 | | |
+| 1-ply 100판, 100M 구간 평균 (25M마다 네 점): 25~100 / 125~200 / 225~300 / 325~400 / 425~500M | 125.7k / 157.5k / 185.5k / 188.2k / 208.1k | | 425~500M만 |
 | 32768을 만든 구간 수 (100M마다) | 1 / 9 / 7 / 10 / 14 | | 400~500M만 |
 | 마지막 고비 통과율 (100M마다) | 0.1 / 0.4 / 0.3 / 0.4 / 0.6% | | 400~500M만 |
 
+- 그림 두 장으로 보입니다
+  - 장기 양상: 1-ply, 25M마다. B와 C-btd는 0~500M, C-mix는 C-btd의 400M 점에서 갈라지는 선
+  - 최종 비교: 500M 3개 × 1-ply / 2-ply / 3-ply 막대
 - B의 아래 두 줄은 B의 학습 로그에 `tools/wall_stats.py`를 돌린 값입니다 (구간마다 시도 760~2,730번)
 - 100판 점수 하나는 ±7~10% 흔들립니다. 3-ply 비교는 같은 100판을 두므로 판 운은 비슷하지만, 10% 안쪽 차이는 판정을 보류합니다
 - 통과율은 구간마다 성공이 10개 안팎이라, 2배 이상 차이가 날 때 의미 있는 차이로 봅니다. 400~500M 구간에서 B 0.6%와 C-btd, C-mix를 비교합니다
