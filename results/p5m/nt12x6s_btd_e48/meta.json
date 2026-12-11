@@ -1,0 +1,20 @@
+{
+  "config": "nt12x6s_btd_e48",
+  "protocol": "p5m",
+  "steps": 5000000,
+  "every": 500000,
+  "seed": 42,
+  "eval_episodes": 100,
+  "eval_seed": 2026,
+  "eval_max_steps": 20000,
+  "commit": "5427692",
+  "dirty": false,
+  "python": "3.12.10",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+  "started": "2026-12-11 16:10:31",
+  "finished": "2026-12-11 16:35:12",
+  "steps_per_second": 3394,
+  "numpy": "2.5.4",
+  "torch": "2.14.1+cpu"
+}
