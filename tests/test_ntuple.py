@@ -133,6 +133,112 @@ class ConfigTests(unittest.TestCase):
             seen[key] = path.stem
 
 
+def wall_transition(state, next_state, terminated=False):
+    """A transition between two given boards (the collector reads only the boards and the end flags)."""
+    state, next_state = np.array(state).reshape(4, 4), np.array(next_state).reshape(4, 4)
+    return Transition(state, 0, 0.0, next_state, terminated, False, legal_action_mask(state),
+                      legal_action_mask(next_state))
+
+
+class CollectTests(unittest.TestCase):
+    # Board sum 24,572 (16384 + 8188): a chain down to 8, two 2s and three empty cells.
+    CHAIN = [16384, 4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 2, 2, 0, 0, 0]
+
+    def test_wall_boards(self):
+        from agents.ntuple.collect import BoardCollector, exponents
+        collector = BoardCollector(uses_history=False)
+        crossing = self.CHAIN[:13] + [4, 0, 0]  # a 4 lands: 24,576 = 16384 + 8192
+        collector.observe(wall_transition(self.CHAIN, crossing), 7, None)
+        collector.observe(wall_transition(crossing, crossing[:14] + [2, 0]), 8, None)  # already past the level
+        self.assertEqual(collector.seen["sum24576"], 1)
+        np.testing.assert_array_equal(collector.boards["sum24576"][0], exponents(crossing))
+        self.assertEqual(collector.steps["sum24576"][0], 7)
+        first = [8192, 8192, 2] + [0] * 13
+        collector.observe(wall_transition(first, [16384, 2, 2] + [0] * 13), 9, None)
+        self.assertEqual(collector.seen["tile16384"], 1)
+        end = [16384, 8192, 4096, 2, 4, 2, 4, 2, 4, 2, 4, 2, 4, 2, 4, 2]  # 28,698, no move left
+        collector.observe(wall_transition(end, end, terminated=True), 10, None)
+        self.assertEqual(collector.seen["end"], 1)
+        self.assertEqual(collector.recent, collector.recent.__class__(maxlen=collector.recent.maxlen))  # game over
+        self.assertEqual(collector.paths, [])
+
+        # The boards before a 32768 (own record without restart): the last row is the board with the 32768.
+        boards = [np.roll(self.CHAIN, k) for k in range(3)]
+        for k in range(2):
+            collector.observe(wall_transition(boards[k], boards[k + 1]), 20 + k, None)
+        made = [32768] + [0] * 15
+        collector.observe(wall_transition(boards[2], made), 22, None)
+        path = collector.paths[0]
+        np.testing.assert_array_equal(path[-4:], [exponents(b) for b in boards + [made]])
+        self.assertFalse(path[:-4].any())
+        self.assertEqual(collector.path_steps, [22])
+
+        with tempfile.TemporaryDirectory() as d:
+            collector.save(Path(d) / "final.pt", env_steps=22)
+            with np.load(Path(d) / "boards.npz") as saved:
+                self.assertEqual(int(saved["sum24576_seen"]), collector.seen["sum24576"])
+                self.assertEqual(saved["path"].shape, (1, collector.paths[0].shape[0], 16))
+            restored = BoardCollector(uses_history=False)
+            restored.restore(Path(d) / "boards.npz", env_steps=22)
+        self.assertEqual(restored.seen, collector.seen)
+        np.testing.assert_array_equal(restored.boards["end"][:1], collector.boards["end"][:1])
+        np.testing.assert_array_equal(restored.paths[0], collector.paths[0])
+
+    def test_path_from_restart_history(self):
+        from agents.ntuple.collect import exponents
+        agent = create_agent(nt(ntuple_learner="btd", ntuple_restart=100, ntuple_collect=True))
+        boards = [np.roll(self.CHAIN, k) for k in range(4)]
+        for k in range(3):
+            agent.observe(wall_transition(boards[k], boards[k + 1]))
+            agent.learn()
+        made = [32768] + [0] * 15
+        agent.observe(wall_transition(boards[3], made))
+        agent.learn()
+        np.testing.assert_array_equal(agent.collector.paths[0][-5:], [exponents(b) for b in boards + [made]])
+
+    def test_collecting_keeps_training_the_same(self):
+        def run(directory, collect):
+            cfg = nt(ntuple_learner="btd", ntuple_restart=5, ntuple_collect=collect, total_steps=3000,
+                     checkpoint_every=3000, output_dir=str(Path(directory) / "run"))
+            agent = create_agent(cfg)
+            with mock.patch("train.create_agent", lambda _config: agent), contextlib.redirect_stdout(io.StringIO()):
+                train.train(cfg)
+            return agent, Path(cfg.output_dir)
+
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            plain, out1 = run(d1, False)
+            collecting, out2 = run(d2, True)
+            self.assertFalse((out1 / "boards.npz").exists())
+            self.assertTrue((out2 / "boards.npz").exists())
+            loaded = create_agent(collecting.config).load(out2 / "final.pt")
+        np.testing.assert_array_equal(plain.network.lut, collecting.network.lut)
+        self.assertEqual(loaded.collector.seen, collecting.collector.seen)
+
+    def test_wall_stats_from_logs(self):
+        from tools.wall_stats import wall_stats
+        # (env_steps, segment_start, moves, max_tile, depth): a fresh game reaching the last stretch, a restart that
+        # makes a 32768, one more from before that 32768 that makes it again, one from a board that already has it.
+        segments = [(15000, 0, 15000, 16384, 0), (22600, 7500, 7600, 32768, 1), (26400, 11300, 3800, 32768, 2),
+                    (26600, 15000, 200, 32768, 3)]
+        with tempfile.TemporaryDirectory() as d:
+            with open(Path(d) / "train_episodes.csv", "w", newline="", encoding="utf-8-sig") as f:
+                writer = csv.writer(f)
+                writer.writerow(["episode", "env_steps", "score", "training_return", "max_tile", "steps", "terminated",
+                                 "truncated"])
+                writer.writerows([k, step, 0, 0.0, tile, moves, True, False]
+                                 for k, (step, _, moves, tile, _) in enumerate(segments, 1))
+            with open(Path(d) / "train_updates.csv", "w", newline="", encoding="utf-8-sig") as f:
+                writer = csv.writer(f)
+                writer.writerow(["env_steps", "updates", "loss", "epsilon", "metrics_json"])
+                writer.writerows([step, 0, 0.0, "", json.dumps({"segment_start": start, "segment_depth": depth})]
+                                 for step, start, _, _, depth in segments)
+            first, second, total = wall_stats(d, window=20000)
+        self.assertEqual((first["tries"], first["fresh_tries"], first["made32768"]), (1, 1, 0))
+        self.assertEqual(first["moves_32768"], 15000 - 14892)  # boards past 32,768 = 2.2 x (moves + 2)
+        self.assertEqual((second["tries"], second["made32768"]), (2, 2))
+        self.assertEqual((total["tries"], total["made32768"], total["pass_rate"]), (3, 2, 0.6667))
+
+
 class LearningTests(unittest.TestCase):
     def test_td_targets_terminal_and_truncation(self):
         s1 = two_tile_board(2)

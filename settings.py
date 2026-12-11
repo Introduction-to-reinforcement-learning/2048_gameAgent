@@ -63,6 +63,7 @@ class Config:
     ntuple_replay: bool = False  # learn from random minibatches (batch_size, replay_capacity, learning_starts, train_every)
     ntuple_target: bool = False  # bootstrap from a copy of the weights synced every target_update_every updates
     ntuple_explore: bool = False  # epsilon-greedy moves while training (epsilon_start, epsilon_end, epsilon_decay_steps)
+    ntuple_collect: bool = False  # record key boards of the 32768 wall while training (boards.npz beside checkpoints)
 
     def validate(self):
         if not 0 <= self.gamma <= 1:

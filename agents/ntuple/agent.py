@@ -18,6 +18,8 @@
 - ntuple_explore: epsilon-greedy moves while training (template epsilon schedule). Online td then learns from the
   move taken; with ntuple_target or ntuple_replay the target is the best move's value, as in DQN
 - ntuple_init_value: optimistic initial value of every afterstate (Guei et al., 2021)
+- ntuple_collect: record key boards of the 32768 wall while training, saved as boards.npz beside each checkpoint
+  (agents/ntuple/collect.py). It only reads the transitions: training is the same with and without it
 - search_depth (an attribute, not a setting; evaluation only): 1 plays by 2-ply expectimax over the learned V,
   my move -> every tile spawn (2: 0.9, 4: 0.1, empty cells equally likely) -> my best move -> V(afterstate).
   Training always acts 1-ply, so a model trained as usual can be evaluated both ways (tools/search_eval.py)
@@ -31,6 +33,7 @@ import warnings
 import numpy as np
 import torch
 from agents.base_agent import ENVIRONMENT_ID, ActionResult, BaseAgent, read_checkpoint
+from agents.ntuple.collect import BoardCollector
 from agents.ntuple.network import PATTERNS, REDUNDANT, TABLES, NTupleNetwork
 from boardops import action_maps, afterstates, batch_moves
 from env import move_board
@@ -84,6 +87,8 @@ class NTupleAgent(BaseAgent):
             self.learn_step = self.learn_online_q if self.q_mode else self.learn_online
         if c.ntuple_restart and c.ntuple_learner not in ("btc", "btd"):
             self.forward_learn, self.learn_step = self.learn_step, self.learn_forward_restart
+        # With restart the agent keeps the states of the game in self.history; the collector reads them there.
+        self.collector = BoardCollector(uses_history=bool(c.ntuple_restart)) if c.ntuple_collect else None
 
     # ----- acting -----------------------------------------------------------------------------------
     def act(self, state, action_mask, training=False):
@@ -171,6 +176,8 @@ class NTupleAgent(BaseAgent):
         t, self.pending = self.pending, None
         if t is None:
             return {}
+        if self.collector is not None:  # before learning: a restart may cut self.history when the segment ends
+            self.collector.observe(t, self.env_steps, self.history)
         return self.learn_step(t)
 
     def afterstate_index(self, t):
@@ -389,6 +396,8 @@ class NTupleAgent(BaseAgent):
             with temporary.open("wb") as f:
                 np.savez(f, net=self.coherence[0], total=self.coherence[1], env_steps=self.env_steps)
             temporary.replace(path.with_name("tc_state.npz"))
+        if self.collector is not None:
+            self.collector.save(path, self.env_steps)
 
     def load(self, path):
         dtype, self.network.lut, self.target = self.network.lut.dtype, None, None  # free the empty tables first
@@ -398,4 +407,6 @@ class NTupleAgent(BaseAgent):
         self.updates = payload["updates"]
         self.coherence, self.coherence_file = None, Path(path).with_name("tc_state.npz")
         self.loaded_steps = self.env_steps
+        if self.collector is not None:
+            self.collector.restore(Path(path).with_name("boards.npz"), self.env_steps)
         return self

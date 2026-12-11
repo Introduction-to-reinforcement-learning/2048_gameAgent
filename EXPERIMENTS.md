@@ -1,20 +1,20 @@
 # n-tuple 실험 안내
 
-n-tuple 계열 실험을 팀원이 같은 방식으로 돌리고 결과를 모으기 위한 문서입니다. 실험은 두 가지입니다.
+n-tuple 계열 실험을 팀원이 같은 방식으로 돌리고 결과를 모으기 위한 문서입니다. 실험은 세 가지입니다.
 
 - 공통 사항(환경, 설정 파일, 규칙, 결과 올리기, 해석)은 1~5절에 한 번만 적습니다
-- 실험별 표준은 A, B에 둡니다
+- 실험별 표준은 A, B, C에 둡니다. C는 B와 같은 장기 실행에서 학습 방식만 바꾼 것입니다
 - 이 문서 밖의 별도 실험: DQN·CNN 등 학습 시간이 긴 모델과의 비교 (학습 시간 대비 성능, 학습 시간 대비 도달 스텝)
 
-| | A. 5M 조합 표 (`p5m`) | B. 고점 장기 실행 |
-|---|---|---|
-| 목적 | 개선 기법 × 학습 방식의 빈칸을 체계적으로 채움 | 최고 설정의 최고점과, 탐색을 쓰면 얼마나 오르는지 |
-| 규모 | 40칸 × 5M | 1개 × 500M |
-| 학습 시드 | 42 | 42 |
-| 체크포인트 | 0.5M마다, 평가 뒤 자동 삭제 | 25M마다, 지우지 않음 |
-| 평가 | 체크포인트마다 100판 | 100판, 학습한 정책(1-ply)과 2-ply expectimax |
-| 도구 | `tools/exp.py` | `train.py`, `tools/resume.py`, `tools/search_eval.py` |
-| 결과 폴더 | `results/p5m/<설정 이름>/` (main) | `results/long500m/` (실행 담당자의 브랜치) |
+| | A. 5M 조합 표 (`p5m`) | B. 고점 장기 실행 | C. btd 장기 실행 |
+|---|---|---|---|
+| 목적 | 개선 기법 × 학습 방식의 빈칸을 체계적으로 채움 | 최고 설정의 최고점과, 탐색을 쓰면 얼마나 오르는지 | 고정 학습률 역순 TD가 32768 벽을 btc보다 잘 넘는지 |
+| 규모 | 40칸 × 5M | 1개 × 500M | 1개 × 500M |
+| 학습 시드 | 42 | 42 | 42 |
+| 체크포인트 | 0.5M마다, 평가 뒤 자동 삭제 | 25M마다, 지우지 않음 | 25M마다, 지우지 않음 |
+| 평가 | 체크포인트마다 100판 | 100판, 학습한 정책(1-ply)과 2-ply expectimax | 100M마다만, B와 같은 방식 |
+| 도구 | `tools/exp.py` | `train.py`, `tools/resume.py`, `tools/search_eval.py` | B와 같음 + `tools/wall_stats.py` |
+| 결과 폴더 | `results/p5m/<설정 이름>/` (main) | `results/long500m/` (실행 담당자의 브랜치) | `results/long500m_btd/` (실행 담당자의 브랜치) |
 
 ---
 
@@ -56,6 +56,7 @@ python -m venv .venv
 | `ntuple_replay` | false | replay 미니배치 (`batch_size`, `replay_capacity`, `learning_starts`, `train_every`) | td |
 | `ntuple_target` | false | target 가중치 (`target_update_every`) | td |
 | `ntuple_explore` | false | ε-greedy 탐색 (`epsilon_start`, `epsilon_end`, `epsilon_decay_steps`) | |
+| `ntuple_collect` | false | 학습 중 32768 벽의 주요 보드를 기록해 체크포인트 옆 `boards.npz`에 저장 (C6). 학습 결과는 켜든 끄든 같음 | |
 | `learning_rate` | (적음) | 실효 보폭. 가중치마다 `learning_rate / 한 판에서 읽는 가중치 수`만큼 움직임 | |
 | `gamma` | (적음) | n-tuple은 1.0 | |
 
@@ -80,7 +81,7 @@ python -m venv .venv
   - 올라가지 않는 것: 체크포인트(`*.pt`), `tc_state.npz`, 그림(`*.png`), 로그, 컴퓨터의 절대 경로가 든 `evaluation_config.json`
   - 체크포인트는 각자 컴퓨터에 남깁니다
 - 여러 결과를 모아 한 번에 커밋해도 됩니다
-- 올리는 명령은 A6, B5절에 있습니다
+- 올리는 명령은 A6, B5, C5절에 있습니다
 
 ### 5. 해석할 때 주의
 
@@ -322,3 +323,101 @@ git push -u origin long500m     # B2에서 만든 브랜치. 처음 한 번만 -
 | (필요할 때) 1,000판 | 위의 약 10배 |
 
 - 2-ply는 12×6r에서 수당 약 0.8 ms (1-ply 약 0.2 ms)를 잰 값과, 판당 1만 수 이상으로 추정한 값입니다
+
+---
+
+## C. btd 장기 실행 (500M)
+
+### C1. 목적과 설정
+
+- 질문: 고정 학습률로 역순 갱신하는 btd가 btc보다 32768 벽을 잘 넘는가
+  - B의 학습 로그: 32768을 만든 구간이 100M마다 1, 9, 7, 10, 14개. 마지막 고비(보드 합 31,744)를 넘어선 시도 중 32768까지 간 비율은 0.1~0.6%로 천천히 오름
+  - 가설: TC는 같은 국면에서 오차 부호가 섞일수록 학습률을 줄여, 드물게 오는 후반 국면의 학습이 굳는다. 고정 학습률이면 계속 배운다
+  - 근거: p5m 5M에서 btd 56,064, btc 59,022 (판정 보류 범위). Guei (2022) 부록 A에서 16384 이후만 학습할 때 고정 학습률 TD는 10번 중 10번, TC는 10번 중 3번 32768에 도달
+- 설정: `nt12x6rs_restart100_btd_e48`
+  - B와 패턴·작은 tuple·restart가 같고, 학습 방식만 btc(TC 1.0) → btd(고정 0.48)
+  - 0~500M, 학습 시드 42, **체크포인트 25M마다**, 보드 수집(`ntuple_collect`) 켬
+- btd와 보드 수집 코드는 지금 `HyN` 브랜치에만 있습니다. 실행은 `HyN`에서 새로 만든 브랜치에서 합니다 (C2)
+- 디스크: 체크포인트 20개 약 16 GB. TC 통계가 없어 `tc_state.npz`는 생기지 않습니다
+- 중간 체크포인트는 지우지 않습니다 (B1과 같은 규칙)
+
+### C2. 시작 (Git Bash, 저장소 폴더에서)
+
+```bash
+git fetch origin
+git checkout -b long500m_btd origin/HyN   # 브랜치 이름은 자유. btd와 보드 수집이 있는 커밋에서 시작
+git status --short                        # 비어 있어야 함 (3절)
+mkdir -p outputs/long
+.venv/Scripts/python.exe -c "import json; c = json.load(open('configs/nt12x6rs_restart100_btd_e48.json')); c.update(total_steps=500_000_000, checkpoint_every=25_000_000, seed=42, ntuple_collect=True); json.dump(c, open('outputs/long/btd500m.json', 'w'), indent=2)"
+git rev-parse --short HEAD > outputs/long/btd500m_commit.txt
+nohup .venv/Scripts/python.exe train.py --config outputs/long/btd500m.json --output outputs/long/btd500m < /dev/null > outputs/long/btd500m.log 2>&1 & disown
+```
+
+- 확인: `tail -2 outputs/long/btd500m.log`에 판 기록이 나오면 정상. 첫 체크포인트(25M) 뒤에는 `outputs/long/btd500m/`에 `step_25000000.pt`와 `boards.npz`가 생깁니다
+- 같은 컴퓨터에서 다른 학습이나 평가(B의 추가 평가 등)가 돌고 있으면 끝난 뒤 시작합니다. CPU를 나눠 쓰면 둘 다 느려집니다
+
+### C3. 중간에 멈췄을 때
+
+- B3과 같은 방법입니다. 이름만 바꿉니다 (`run500m` → `btd500m`)
+- 마지막 체크포인트에서 이어 가면 그 옆의 `boards.npz`도 이어 받습니다. `boards.npz`는 저장할 때마다 새로 쓰므로 마지막 체크포인트와만 짝이 맞습니다
+
+### C4. 평가 (학습이 끝난 뒤, 100M마다만)
+
+- B4와 같은 도구·판(시드 2026부터 100판, 최대 20,000수)입니다. 1-ply와 2-ply를 100M, 200M, 300M, 400M, 500M에서만 잽니다
+- 나머지 25M 체크포인트는 남겨 두고, 필요해지면 그때 평가합니다
+
+```bash
+E=outputs/long/btd500m_eval
+for s in 100000000 200000000 300000000 400000000; do
+  for d in 0 1; do
+    .venv/Scripts/python.exe tools/search_eval.py outputs/long/btd500m/step_$s.pt --depth $d --jobs 4 --output $E
+  done
+done
+for d in 0 1; do
+  .venv/Scripts/python.exe tools/search_eval.py outputs/long/btd500m/final.pt --depth $d --jobs 4 --output $E
+done
+.venv/Scripts/python.exe tools/wall_stats.py outputs/long/btd500m --output $E/wall_stats.csv
+```
+
+- `wall_stats.csv`: 학습 로그(`train_episodes.csv`, `train_updates.csv`)를 100M 구간마다 요약한 표입니다. 각 보드 합 이상에서 둔 학습 수, 마지막 고비 시도 수, 32768을 만든 구간 수, 통과율이 나옵니다. 학습 로그(약 50 MB) 대신 이 표만 올립니다
+
+### C5. 결과 올리기
+
+```bash
+mkdir -p results/long500m_btd && cp -r outputs/long/btd500m_eval/* results/long500m_btd/
+cp outputs/long/btd500m_commit.txt results/long500m_btd/commit.txt
+cp outputs/long/btd500m/config.json outputs/long/btd500m/run_info.json results/long500m_btd/
+git add results/long500m_btd
+git commit -m "result: btd 500M 1-ply and 2-ply evaluations every 100M, wall stats"
+git push -u origin long500m_btd     # C2에서 만든 브랜치. 처음 한 번만 -u, 이후에는 git push
+```
+
+- git에 올라가지 않는 것: `boards.npz`(`.gitignore`), 학습 로그 두 개, 체크포인트
+  - `boards.npz`와 학습 로그 두 개는 압축해 따로 전달합니다. 다음 실험(16384 이후 구간 학습)의 시작 보드로 씁니다
+
+### C6. 수집되는 보드 (`boards.npz`)
+
+- 학습 중에 둔 실제 보드입니다. 기록은 전이를 읽기만 해서, 가중치와 난수는 켜든 끄든 같습니다 (테스트로 확인)
+- 보드는 지수(0 = 빈칸)로 저장하고, 기록한 학습 수를 함께 둡니다. 종류마다 최근 2만 개와 전체 기록 횟수(`<종류>_seen`)가 들어갑니다
+
+| 종류 | 언제 기록 |
+|---|---|
+| `tile16384` | 판에서 처음 16384가 생긴 보드 |
+| `sum24576`, `sum28672`, `sum30720`, `sum31744` | 보드 합이 16384 + 8192, + 4096, + 2048, + 1024에 처음 닿은 보드 |
+| `end` | 보드 합 28,672 이상에서 끝난 판의 마지막 보드 |
+| `path` | 32768이 생긴 보드와 그 앞 1,023수 (전부) |
+
+- restart 구간은 시작 보드 뒤의 고비를 다시 지나므로 그때마다 기록합니다. 같은 판에서 다시 해 본 시도이기 때문입니다
+
+### C7. B와 비교할 지표
+
+| 지표 | B (btc, 같은 체크포인트) | C (btd) |
+|---|---|---|
+| 1-ply 100판: 100M / 200M / 300M / 400M / 500M | 157,448 / 180,239 / 191,567 / 187,520 / 213,942 | |
+| 2-ply 100판: 같은 지점 | 205,110 / 250,618 / 284,900 / 275,328 / 280,258 | |
+| 32768을 만든 구간 수 (100M마다) | 1 / 9 / 7 / 10 / 14 | |
+| 마지막 고비 통과율 (100M마다) | 0.1 / 0.4 / 0.3 / 0.4 / 0.6% | |
+
+- B의 아래 두 줄은 B의 학습 로그에 `tools/wall_stats.py`를 돌린 값입니다 (구간마다 시도 760~2,730번)
+- 100판 점수 하나는 ±7~10% 흔들리므로, 점수는 다섯 지점의 흐름으로 비교합니다
+- 통과율은 구간마다 성공이 10개 안팎이라, 2배 이상 차이가 날 때 의미 있는 차이로 봅니다
