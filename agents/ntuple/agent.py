@@ -9,8 +9,10 @@
 - learner: td    TD(0), online after every move
            tc    temporal coherence: each weight steps by its own rate |E| / A (Jaskowski, 2018, Algorithm 2)
            btc   TC applied backward over each finished game (Matsuzaki, 2017, Algorithm 2)
+           btd   TD(0) applied backward over each finished game with the fixed rate of td (the backward update
+                 of TDL2048+, "-tt backward"); btc without the adaptive rates
 - ntuple_restart: start the next episode from the middle of the finished segment (Matsuzaki, 2017, Alg. 3).
-  With btc each segment is learned backward as in the paper; other learners learn online as usual and only the
+  With btc and btd each segment is learned backward as in the paper; td and tc learn online as usual and only the
   start positions change (the first afterstate of a restarted segment is not linked to the one before it)
 - ntuple_replay, ntuple_target (td): minibatches from a replay buffer, bootstrap from a synced copy of the weights
 - ntuple_explore: epsilon-greedy moves while training (template epsilon schedule). Online td then learns from the
@@ -68,19 +70,19 @@ class NTupleAgent(BaseAgent):
         self.coherence_file = None
         self.loaded_steps = None
         self.coherence_dtype = np.float64 if c.ntuple_tc_float64 else self.network.lut.dtype
-        self.episode = []  # btc: (afterstate weight indices, reward of the move that made it) since the game began
+        self.episode = []  # btc, btd: (afterstate weight indices, reward of the move that made it) since the game began
         self.history, self.segment_start, self.depth, self.start_board = [], 0, 0, None  # restart
         self.search_depth = 0  # evaluation only: 1 = 2-ply expectimax (set on a loaded agent, never during training)
-        self.update_weights = self.update_td if c.ntuple_learner == "td" else self.update_tc
+        self.update_weights = self.update_tc if c.ntuple_learner in ("tc", "btc") else self.update_td
         if c.ntuple_replay:
             self.learn_step = self.learn_replay
             self.buffer = self.new_buffer(c.replay_capacity)
             self.size = self.position = 0
-        elif c.ntuple_learner == "btc":
+        elif c.ntuple_learner in ("btc", "btd"):
             self.learn_step = self.learn_restart if c.ntuple_restart else self.learn_backward
         else:
             self.learn_step = self.learn_online_q if self.q_mode else self.learn_online
-        if c.ntuple_restart and c.ntuple_learner != "btc":
+        if c.ntuple_restart and c.ntuple_learner not in ("btc", "btd"):
             self.forward_learn, self.learn_step = self.learn_step, self.learn_forward_restart
 
     # ----- acting -----------------------------------------------------------------------------------
@@ -223,7 +225,7 @@ class NTupleAgent(BaseAgent):
         self.update_weights(state_index + self.action_offset[:, t.action], target)
         return self.episode_metrics() if t.terminated or t.truncated else {}
 
-    # ----- backward learning (btc) and restart ------------------------------------------------------
+    # ----- backward learning (btc, btd) and restart -------------------------------------------------
     def learn_backward(self, t):
         """The weights stay fixed during a game. When it ends, its afterstates are updated from the last to the
         first, so each target r + V(s'_next) uses the value just updated and the game end reaches the first move."""

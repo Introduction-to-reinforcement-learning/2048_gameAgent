@@ -37,7 +37,7 @@ PLAN = ROOT / "experiments" / "plan.csv"
 DQN = {"ntuple_replay": True, "ntuple_target": True, "batch_size": 32, "replay_capacity": 200000,
        "learning_starts": 2000, "train_every": 4, "target_update_every": 1000}
 PLAN_NAME = re.compile(r"nt(?P<pattern>17x4|8x6|12x6)(?P<r>r?)(?P<s>s?)(?P<dqn>_rp_tg)?(?:_restart(?P<restart>\d+))?"
-                       r"_(?P<learner>td0|tc|btc)(?:_e(?P<e>[\d.]+))?$")
+                       r"_(?P<learner>td0|tc|btc|btd)(?:_e(?P<e>[\d.]+))?$")
 TILES = (512, 1024, 2048, 4096, 8192)
 CURVE_FIELDS = ["name", "step", "train_games", "episodes", "completed",
                 "mean", "std", "ci95", "median", "max_tile"] + [f"rate_{t}" for t in TILES]
@@ -210,7 +210,7 @@ def plan_settings(row):
         settings["ntuple_symmetric"] = True  # every 6-tuple network shares weights over the 8 symmetries
     if int(row["redundant"]):
         settings["ntuple_redundant"] = True
-    if row["learner"] in ("tc", "btc"):
+    if row["learner"] in ("tc", "btc", "btd"):
         settings["ntuple_learner"] = row["learner"]
     if int(row["restart"]):
         settings["ntuple_restart"] = int(row["restart"])
@@ -225,7 +225,7 @@ def name_problems(row):
     m = PLAN_NAME.match(row["config"])
     if not m:
         return ["does not follow the naming rule"]
-    learner = "dqn" if m["dqn"] else {"td0": "td", "tc": "tc", "btc": "btc"}[m["learner"]]
+    learner = "dqn" if m["dqn"] else {"td0": "td", "tc": "tc", "btc": "btc", "btd": "btd"}[m["learner"]]
     checks = [(m["pattern"], row["pattern"], "pattern"), (bool(m["r"]), bool(int(row["redundant"])), "redundant"),
               (bool(m["s"]), row["pattern"] != "17x4", "symmetric"), (learner, row["learner"], "learner"),
               (int(m["restart"] or 0), int(row["restart"]), "restart"),

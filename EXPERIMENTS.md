@@ -48,9 +48,9 @@ python -m venv .venv
 | `ntuple_symmetric` | false | 회전·반사 8가지로 가중치 공유 | |
 | `ntuple_redundant` | false | 6칸 tuple 안의 작은 tuple 추가 | 6칸 패턴 |
 | `ntuple_tables` | `[]` | 전역 표 `stage`(큰 타일 수), `mobility`(빈칸·쌍) | |
-| `ntuple_learner` | `td` | `td`, `tc`(가중치별 적응 학습률), `btc`(판이 끝난 뒤 역순 TC) | |
+| `ntuple_learner` | `td` | `td`, `tc`(가중치별 적응 학습률), `btc`(판이 끝난 뒤 역순 TC), `btd`(판이 끝난 뒤 역순 TD, 고정 학습률) | |
 | `ntuple_tc_float64` | false | TC 통계를 float64로 | tc·btc |
-| `ntuple_restart` | 0 (끔) | restart의 L. btc는 구간마다 역순 갱신, 다른 학습 방식은 시작 위치만 바뀜 | |
+| `ntuple_restart` | 0 (끔) | restart의 L. btc·btd는 구간마다 역순 갱신, 다른 학습 방식은 시작 위치만 바뀜 | |
 | `ntuple_init_value` | 0 (끔) | 낙관적 초기값 | |
 | `ntuple_value` | `afterstate` | `afterstate`(V) 또는 `q`(Q(s,a)). 대칭 공유 시 행동도 함께 회전·반사 | q는 td |
 | `ntuple_replay` | false | replay 미니배치 (`batch_size`, `replay_capacity`, `learning_starts`, `train_every`) | td |
@@ -59,9 +59,9 @@ python -m venv .venv
 | `learning_rate` | (적음) | 실효 보폭. 가중치마다 `learning_rate / 한 판에서 읽는 가중치 수`만큼 움직임 | |
 | `gamma` | (적음) | n-tuple은 1.0 | |
 
-- 이름 규칙: `nt{패턴}{r}{s}[_{표}][_q][_rp][_tg][_ex][_restart{L}][_o{초기값/1000}k]_{td0|tc|btc}[64][_e{learning_rate×100}]`
+- 이름 규칙: `nt{패턴}{r}{s}[_{표}][_q][_rp][_tg][_ex][_restart{L}][_o{초기값/1000}k]_{td0|tc|btc|btd}[64][_e{learning_rate×100}]`
   - 예: `nt8x6rs_restart100_btc_e100`, `nt17x4_q_rp_tg_td0_e1`
-  - 조각: `r` 작은 tuple, `s` 대칭 공유, `q` Q 모드, `rp` replay, `tg` target, `ex` 탐색, `restart100` restart L = 100, `td0`·`tc`·`btc` 학습 방식
+  - 조각: `r` 작은 tuple, `s` 대칭 공유, `q` Q 모드, `rp` replay, `tg` target, `ex` 탐색, `restart100` restart L = 100, `td0`·`tc`·`btc`·`btd` 학습 방식
 
 ### 3. 규칙
 
@@ -128,10 +128,12 @@ python -m venv .venv
 | `btc` | 판이 끝난 뒤 역순으로 TC 갱신 | Matsuzaki (2017) | 1.0 |
 | `dqn` | TD + replay(20만, 4수마다 32개) + target(1,000번 갱신마다 동기화), ε = 0 | DQN 요소 (HyeongWoo 설정) | 0.02 |
 
+- 표 밖: `btd`(판이 끝난 뒤 역순 TD(0), td와 같은 고정 학습률). TDL2048+의 backward 갱신(`-tt backward`)이며, Guei (2022) TD+TC에서 TD 단계의 후보
+
 **추가 기법 (4종):** 없음, 작은 tuple(`r`), restart(L = 100), 둘 다
 
 - 작은 tuple: 6칸 tuple 안의 4칸 줄, 2×2, 3칸 줄 (Jaśkowski, 2018). 17×4에는 해당 없음
-- restart: 판이 끝나면 직전 구간의 가운데 보드에서 다시 둠 (Matsuzaki, 2017). btc는 구간마다 역순 갱신, 다른 학습 방식은 시작 위치만 바뀜
+- restart: 판이 끝나면 직전 구간의 가운데 보드에서 다시 둠 (Matsuzaki, 2017). btc·btd는 구간마다 역순 갱신, 다른 학습 방식은 시작 위치만 바뀜
 
 **설정 이름** (`_e…`는 학습률 × 100. 17×4 td는 문헌 이름 그대로 `nt17x4_td0`)
 

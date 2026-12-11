@@ -110,6 +110,7 @@ class ConfigTests(unittest.TestCase):
                   dict(ntuple_value="v"), dict(ntuple_tables=["stage", "stage"]), dict(ntuple_restart=-1),
                   dict(ntuple_tc_float64=True), dict(ntuple_learner="tc", ntuple_replay=True),
                   dict(ntuple_value="q", ntuple_learner="tc"), dict(ntuple_redundant=True),
+                  dict(ntuple_learner="btd", ntuple_tc_float64=True), dict(ntuple_learner="btd", ntuple_replay=True),
                   # settings the n-tuple agent does not use must keep their defaults
                   dict(network="ntuple"), dict(epsilon_start=0.0), dict(batch_size=32), dict(reward_scale=0.01)]
         nt(ntuple_explore=True, epsilon_start=0.1, epsilon_end=0.0)  # exploration uses the epsilon schedule
@@ -269,12 +270,17 @@ class LearningTests(unittest.TestCase):
         np.testing.assert_allclose(agent.coherence[1][index] - 1e10, 300.0, atol=1e-3)
 
     def test_backward_updates(self):
+        for learner in ("btc", "btd"):  # btd is btc with the fixed rate of td
+            with self.subTest(learner=learner):
+                self.check_backward_updates(learner)
+
+    def check_backward_updates(self, learner):
         # Rows (2, 2), (4, 4), (8, 8) merged left: rewards 4, 8, 16.
         boards = [two_tile_board(tile) for tile in (2, 4, 8)]
         afters = [move_board(b, 1)[0] for b in boards]
         rewards = [move_board(b, 1)[1] for b in boards]
-        # learning_rate 1 and fresh TC rates of 1: each update sets V(afterstate) to its target.
-        agent = create_agent(nt(ntuple_learner="btc", learning_rate=1.0))
+        # learning_rate 1 (and, for btc, fresh TC rates of 1): each update sets V(afterstate) to its target.
+        agent = create_agent(nt(ntuple_learner=learner, learning_rate=1.0))
         for board in boards[:2]:
             agent.observe(transition(board, 1))
             self.assertEqual(agent.learn(), {})
@@ -290,6 +296,8 @@ class LearningTests(unittest.TestCase):
         agent.observe(transition(boards[1], 1, truncated=True))
         self.assertEqual(agent.learn()["updates"], 4)
         self.assertEqual(agent.episode, [])
+        if learner == "btd":
+            self.assertIsNone(agent.coherence)  # no TC statistics, so checkpoints write no tc_state.npz
 
     def test_restart_segments(self):
         agent = create_agent(nt(ntuple_learner="btc", ntuple_restart=2))
@@ -330,7 +338,7 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(agent.history, [])
 
     def test_train_loop_restart_hook(self):
-        for learner in ("btc", "td"):  # btc learns each segment backward; td only changes where episodes start
+        for learner in ("btc", "btd", "td"):  # btc, btd learn each segment backward; td only changes where episodes start
             with self.subTest(learner=learner):
                 self.check_restart_hook(learner)
 
@@ -482,6 +490,7 @@ class LearningTests(unittest.TestCase):
         replay = dict(ntuple_replay=True, replay_capacity=64, batch_size=4, learning_starts=0, train_every=1)
         variants = [dict(), dict(ntuple_learner="tc"), dict(ntuple_learner="btc"),
                     dict(ntuple_learner="btc", ntuple_restart=20, ntuple_tc_float64=True),
+                    dict(ntuple_learner="btd"), dict(ntuple_learner="btd", ntuple_restart=20),
                     dict(ntuple_learner="tc", ntuple_tables=["stage", "mobility"]), dict(ntuple_init_value=500.0),
                     dict(ntuple_target=True, target_update_every=3), dict(**replay),
                     dict(**replay, ntuple_target=True, target_update_every=3), dict(ntuple_value="q"),

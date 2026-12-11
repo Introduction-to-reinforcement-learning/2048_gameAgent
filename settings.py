@@ -55,6 +55,7 @@ class Config:
     ntuple_redundant: bool = False  # add small tuples lying inside the 6-tuples (Jaskowski, 2018)
     ntuple_tables: list = field(default_factory=list)  # global tables: stage (big-tile counts), mobility
     ntuple_learner: str = "td"  # td | tc (temporal coherence) | btc (TC backward over each finished game)
+    #                             | btd (TD(0) backward over each finished game, fixed rate)
     ntuple_tc_float64: bool = False  # keep the TC statistics in float64 (tc, btc)
     ntuple_restart: int = 0  # restart length L (Matsuzaki, 2017); 0 = off
     ntuple_init_value: float = 0.0  # optimistic initial value of every afterstate (Guei et al., 2021); 0 = off
@@ -121,8 +122,8 @@ class Config:
     def validate_ntuple(self):
         if self.ntuple_pattern not in NTUPLE_PATTERNS:
             raise ValueError(f"ntuple_pattern is required, one of {', '.join(NTUPLE_PATTERNS)}")
-        if self.ntuple_learner not in {"td", "tc", "btc"}:
-            raise ValueError("ntuple_learner must be td, tc, or btc")
+        if self.ntuple_learner not in {"td", "tc", "btc", "btd"}:
+            raise ValueError("ntuple_learner must be td, tc, btc, or btd")
         if self.ntuple_value not in {"afterstate", "q"}:
             raise ValueError("ntuple_value must be afterstate or q")
         tables = self.ntuple_tables
@@ -135,7 +136,8 @@ class Config:
         rules = [
             (self.ntuple_redundant and self.ntuple_pattern not in {"4x6", "8x6", "12x6"},
              "ntuple_redundant needs a 6-tuple pattern (4x6, 8x6, 12x6)"),
-            (self.ntuple_tc_float64 and self.ntuple_learner == "td", "ntuple_tc_float64 needs ntuple_learner tc or btc"),
+            (self.ntuple_tc_float64 and self.ntuple_learner in {"td", "btd"},
+             "ntuple_tc_float64 needs ntuple_learner tc or btc"),
             ((self.ntuple_replay or self.ntuple_target) and self.ntuple_learner != "td",
              "ntuple_replay and ntuple_target work with ntuple_learner='td' only"),
             (self.ntuple_value == "q" and self.ntuple_learner != "td", "ntuple_value='q' needs ntuple_learner='td'"),
