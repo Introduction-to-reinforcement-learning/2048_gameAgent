@@ -130,6 +130,8 @@ python -m venv .venv
 | `dqn` | TD + replay(20만, 4수마다 32개) + target(1,000번 갱신마다 동기화), ε = 0 | DQN 요소 (HyeongWoo 설정) | 0.02 |
 
 - 표 밖: `btd`(판이 끝난 뒤 역순 TD(0), td와 같은 고정 학습률). TDL2048+의 backward 갱신(`-tt backward`)이며, Guei (2022) TD+TC에서 TD 단계의 후보
+  - 역순 갱신을 td·tc 양쪽에 넣어 비교하는 데 필요한 6칸만 돌립니다. 8×6·12×6마다 기법 없음(`nt8x6s_btd_e48`), 작은 tuple(`nt8x6rs_btd_e48`), 둘 다(`nt8x6rs_restart100_btd_e48`)이고, 12×6은 이름의 `8x6`을 `12x6`으로 바꿉니다
+  - 실행은 표의 칸과 같습니다 (`tools/exp.py run <설정 이름>`). `tools/exp.py status`에는 나오지 않습니다
 
 **추가 기법 (4종):** 없음, 작은 tuple(`r`), restart(L = 100), 둘 다
 
