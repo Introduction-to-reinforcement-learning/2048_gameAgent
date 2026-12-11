@@ -21,9 +21,10 @@ class SearchEvalTests(unittest.TestCase):
             whole = evaluate_agent(load_agent(path), 5, 2026, 20000, progress=False)
             parts = search_eval.play(path, 0, 1, 3, 2026, 20000) + search_eval.play(path, 0, 4, 2, 2026, 20000)
             searched = search_eval.play(path, 1, 1, 2, 2026, 20000)
+            deeper = search_eval.play(path, 2, 2, 1, 2026, 20000)
         self.assertEqual(whole, parts)
-        self.assertEqual([r["episode"] for r in searched], [1, 2])
-        self.assertTrue(all(r["terminated"] for r in searched))
+        self.assertEqual([r["episode"] for r in searched + deeper], [1, 2, 2])
+        self.assertTrue(all(r["terminated"] for r in searched + deeper))
 
 
 if __name__ == "__main__":

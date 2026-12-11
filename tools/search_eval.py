@@ -1,5 +1,5 @@
-"""Evaluate n-tuple checkpoints without (depth 0) or with 2-ply expectimax (depth 1). For the long run
-(EXPERIMENTS.md, part B): the learned policy and how far search lifts it.
+"""Evaluate n-tuple checkpoints without search (depth 0) or with 2-ply (depth 1) or 3-ply (depth 2) expectimax.
+For the long runs (EXPERIMENTS.md, parts B and C): the learned policy and how far search lifts it.
 
     python tools/search_eval.py outputs/long/<run> --depth 0 --episodes 1000 --jobs 4 --output outputs/long/<run>_eval
     python tools/search_eval.py outputs/long/<run>/final.pt --depth 1 --episodes 100 --jobs 4 --output outputs/long/<run>_eval
@@ -26,6 +26,8 @@ sys.path.insert(0, str(ROOT))
 TILES = (2048, 4096, 8192, 16384, 32768, 65536)
 CURVE_FIELDS = ["step", "depth", "episodes", "completed", "truncated", "mean", "std", "ci95", "median",
                 "max_tile", "mean_moves", "seconds"] + [f"rate_{t}" for t in TILES]
+POLICIES = {0: "1-ply greedy", 1: "2-ply expectimax (agents/ntuple/agent.py)",
+            2: "3-ply expectimax (agents/ntuple/agent.py)"}
 
 
 def play(checkpoint, depth, first, count, seed, max_steps):
@@ -110,8 +112,7 @@ def evaluate_checkpoint(step, checkpoint, args):
     except ValueError:
         shown = checkpoint.name
     write_json(out / "evaluation_config.json", {**settings, "checkpoint": shown, "step": step, "seconds": seconds,
-                                                "jobs": jobs, "policy": "1-ply greedy" if args.depth == 0 else
-                                                "2-ply expectimax (agents/ntuple/agent.py)"})
+                                                "jobs": jobs, "policy": POLICIES[args.depth]})
     row = {"step": step, "depth": args.depth, **stats(records), "seconds": seconds}
     flag = f", {row['truncated']} games cut at {args.max_steps} moves (excluded)" if row["truncated"] else ""
     print(f"[{label} d{args.depth}] mean {row["mean"]:,.0f} +/- {row["ci95"]:,.0f}, 16384+ {row['rate_16384']:.1%}, "
@@ -122,7 +123,8 @@ def evaluate_checkpoint(step, checkpoint, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("path", help="a checkpoint (.pt) or a run folder with step_*.pt and final.pt")
-    parser.add_argument("--depth", type=int, choices=(0, 1), default=0, help="0: 1-ply as trained, 1: 2-ply expectimax")
+    parser.add_argument("--depth", type=int, choices=sorted(POLICIES), default=0,
+                        help="0: 1-ply as trained, 1: 2-ply, 2: 3-ply expectimax")
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--max-steps", type=int, default=20000)

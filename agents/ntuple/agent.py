@@ -21,8 +21,9 @@
 - ntuple_collect: record key boards of the 32768 wall while training, saved as boards.npz beside each checkpoint
   (agents/ntuple/collect.py). It only reads the transitions: training is the same with and without it
 - search_depth (an attribute, not a setting; evaluation only): 1 plays by 2-ply expectimax over the learned V,
-  my move -> every tile spawn (2: 0.9, 4: 0.1, empty cells equally likely) -> my best move -> V(afterstate).
-  Training always acts 1-ply, so a model trained as usual can be evaluated both ways (tools/search_eval.py)
+  my move -> every tile spawn (2: 0.9, 4: 0.1, empty cells equally likely) -> my best move -> V(afterstate);
+  2 plays by 3-ply, one more spawn and move before V. Training always acts 1-ply, so a model trained as usual can be
+  evaluated every way (tools/search_eval.py)
 
 learning_rate is the step on the value itself: each weight a board reads moves by learning_rate / features * error.
 Targets are 0 at natural game ends; a game cut by the step budget is not terminal, so its last position keeps
@@ -75,7 +76,7 @@ class NTupleAgent(BaseAgent):
         self.coherence_dtype = np.float64 if c.ntuple_tc_float64 else self.network.lut.dtype
         self.episode = []  # btc, btd: (afterstate weight indices, reward of the move that made it) since the game began
         self.history, self.segment_start, self.depth, self.start_board = [], 0, 0, None  # restart
-        self.search_depth = 0  # evaluation only: 1 = 2-ply expectimax (set on a loaded agent, never during training)
+        self.search_depth = 0  # evaluation only: 1 = 2-ply, 2 = 3-ply expectimax (set on a loaded agent, never in training)
         self.update_weights = self.update_tc if c.ntuple_learner in ("tc", "btc") else self.update_td
         if c.ntuple_replay:
             self.learn_step = self.learn_replay
@@ -119,31 +120,37 @@ class NTupleAgent(BaseAgent):
         return ActionResult(int(legal[best]))
 
     def expectimax_scores(self, exponents, legal):
-        """2-ply expectimax score of each legal move: gain + gamma E_spawn[max_a' (gain' + gamma V(afterstate'))].
+        """Expectimax score of each legal move with search_depth spawn layers (1: 2-ply, 2: 3-ply):
+        gain + gamma E_spawn[max_a' (gain' + gamma ...)], where the innermost move is worth gain + gamma V(afterstate).
         A spawned board with no legal move is worth 0, as in the TD target. Values are summed like act() (float32
         rows, then float64), so the leaves match the 1-ply evaluation exactly."""
-        if self.q_mode or self.search_depth != 1:
-            raise ValueError("search_depth = 1 (2-ply expectimax) is implemented for ntuple_value='afterstate'")
-        gamma = self.config.gamma
+        if self.q_mode or self.search_depth not in (1, 2):
+            raise ValueError("search_depth 1 (2-ply) or 2 (3-ply expectimax) needs ntuple_value='afterstate'")
         boards, gains = afterstates(exponents)
-        children, weights, owners = [], [], []
-        for k, a in enumerate(legal):  # every spawn on every afterstate: a 2 or a 4 in each empty cell
-            empty = np.flatnonzero(boards[a] == 0)
-            spawned = np.repeat(boards[a][None], 2 * len(empty), axis=0)
-            spawned[np.arange(len(empty)), empty] = 1
-            spawned[len(empty) + np.arange(len(empty)), empty] = 2
-            children.append(spawned)
-            weights.append(np.concatenate([np.full(len(empty), 0.9), np.full(len(empty), 0.1)]) / len(empty))
-            owners.append(np.full(2 * len(empty), k))
-        children = np.concatenate(children)
+        return gains[legal] + self.config.gamma * self.spawn_expectation(boards[legal], self.search_depth - 1)
+
+    def spawn_expectation(self, boards, depth):
+        """Afterstates (M, 16) -> expected value over every tile spawn (a 2 or a 4 in each empty cell, equally likely
+        cells) of the best next move. That move is worth gain + gamma V(afterstate) at depth 0, and
+        gain + gamma (this expectation one layer deeper) otherwise."""
+        owner, cell = np.nonzero(boards == 0)
+        empty = np.bincount(owner, minlength=len(boards))
+        children = np.concatenate([boards[owner], boards[owner]])  # every 2-spawn, then every 4-spawn
+        children[np.arange(len(owner)), cell] = 1
+        children[len(owner) + np.arange(len(owner)), cell] = 2
+        weights = np.concatenate([0.9 / empty[owner], 0.1 / empty[owner]])
         afters, child_gains, _, moved = batch_moves(children.reshape(-1, 4, 4))
         values = np.full(moved.shape, -np.inf)
         if moved.any():  # near the end every spawned board may be stuck
-            index = self.network.indices_of(afters[moved].reshape(-1, 16).astype(np.int64))
-            values[moved] = child_gains[moved] + gamma * self.network.lut[index].sum(axis=1).astype(np.float64)
+            following = afters[moved].reshape(-1, 16)
+            if depth == 0:
+                index = self.network.indices_of(following.astype(np.int64))
+                later = self.network.lut[index].sum(axis=1).astype(np.float64)
+            else:
+                later = self.spawn_expectation(following, depth - 1)
+            values[moved] = child_gains[moved] + self.config.gamma * later
         best = np.where(moved.any(axis=1), values.max(axis=1), 0.0)  # no legal move: the game ends there
-        expected = np.bincount(np.concatenate(owners), weights=np.concatenate(weights) * best, minlength=len(legal))
-        return gains[legal] + gamma * expected
+        return np.bincount(np.concatenate([owner, owner]), weights=weights * best, minlength=len(boards))
 
     def epsilon(self):
         c = self.config
