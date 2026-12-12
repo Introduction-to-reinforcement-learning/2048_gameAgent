@@ -1,0 +1,2 @@
+step,depth,episodes,completed,truncated,mean,std,ci95,median,max_tile,mean_moves,seconds,rate_2048,rate_4096,rate_8192,rate_16384,rate_32768,rate_65536
+500000000,2,100,100,0,292808.04,75733.78200997054,14843.821273954227,290372.0,16384,11252.77,5248.9,1.0,1.0,1.0,0.78,0.0,0.0
