@@ -1,0 +1,2 @@
+﻿model,episodes_requested,episodes_completed,episodes_truncated,evaluation_complete,mean_score,score_std,std_ddof,reached_512,rate_512,reached_1024,rate_1024,reached_2048,rate_2048
+ntuple_d2,1000,998,2,False,316644.00801603205,89206.31463928158,1,998,1.0,996,0.9979959919839679,995,0.996993987975952

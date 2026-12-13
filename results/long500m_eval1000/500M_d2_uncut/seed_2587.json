@@ -1,0 +1,52 @@
+{
+  "seed": 2587,
+  "checkpoint": "outputs/long/run500m/final.pt",
+  "depth": 2,
+  "max_steps": null,
+  "score": 589488,
+  "max_tile": 32768,
+  "steps": 20715,
+  "terminated": true,
+  "at_20000": {
+    "score": 575876,
+    "max_tile": 32768,
+    "matches_record": true
+  },
+  "first_reached": {
+    "16384": {
+      "step": 7496,
+      "score": 210188
+    },
+    "32768": {
+      "step": 14965,
+      "score": 453088
+    }
+  },
+  "final_board": [
+    [
+      8,
+      16,
+      2,
+      2048
+    ],
+    [
+      4,
+      512,
+      32768,
+      1024
+    ],
+    [
+      2,
+      256,
+      512,
+      8
+    ],
+    [
+      4,
+      128,
+      8192,
+      4
+    ]
+  ],
+  "seconds": 263.3
+}
